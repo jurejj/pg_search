@@ -126,6 +126,7 @@ function or a trigger, and document the choice (see roadmap task 3.1).
 | PATCH  | `/api/users/:id`     | Update a user                                       |
 | DELETE | `/api/users/:id`     | Delete a user and their notes                       |
 | GET    | `/api/notes?userId=` | List notes, optionally for one user                 |
+| GET    | `/api/notes/:id`     | Get one note, with its user                         |
 | POST   | `/api/notes`         | Create a note                                       |
 | PATCH  | `/api/notes/:id`     | Update a note                                       |
 | DELETE | `/api/notes/:id`     | Delete a note                                       |

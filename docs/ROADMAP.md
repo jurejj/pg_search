@@ -80,7 +80,7 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
       (paginated, newest first, with note count), get (with notes), create, patch and delete. A duplicate email
       returns 409.
       _Accept:_ e2e tests cover every route, including 400, 404 and 409.
-- [ ] **2.4 Notes CRUD.** Add `NotesModule` with list (`?userId=` filter, paginated, newest first), get, create, patch
+- [x] **2.4 Notes CRUD.** Add `NotesModule` with list (`?userId=` filter, paginated, newest first), get, create, patch
       and delete. Creating a note for an unknown user returns 404.
       _Accept:_ e2e tests cover every route.
 
