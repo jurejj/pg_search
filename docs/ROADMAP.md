@@ -71,10 +71,11 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
 
 - [x] **2.1 Shared schemas.** In `packages/shared`, add Zod schemas and inferred types for User, Note, the
       create and update payloads, pagination (`limit`, `offset`, `total`), and API errors.
-- [ ] **2.2 Schema.** Define `users` and `notes` in `schema.ts` as in the README data model, **without** the
+- [x] **2.2 Schema.** Define `users` and `notes` in `schema.ts` as in the README data model, **without** the
       `search_vector` columns: FK with `onDelete: 'cascade'`, unique email, `updated_at` set via `$onUpdate`, a btree
       index on `notes.user_id`, and Drizzle `relations` for users and notes. Run `db:generate` and review the SQL.
       _Accept:_ the generated migration matches the README data model (minus search columns).
+      _Note:_ Primary keys default to Postgres 18's built-in `uuidv7()` (time-ordered), not `gen_random_uuid()`.
 - [ ] **2.3 Users CRUD.** Add `UsersModule`, using the Drizzle query builder or relational queries, with list
       (paginated, newest first, with note count), get (with notes), create, patch and delete. A duplicate email
       returns 409.
