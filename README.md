@@ -90,8 +90,8 @@ updated_at     timestamptz               created_at     timestamptz
                                          updated_at     timestamptz
 ```
 
-> **Built so far:** `users.search_vector` covers the **name only** (`to_tsvector('english'::regconfig, name)`), with
-> `users_search_idx`. The weighted vectors below are the target. See
+> **Built so far:** `users.search_vector` covers the **name only** (`to_tsvector('simple'::regconfig, name)`: no
+> stemming, which suits names and prefix search), with `users_search_idx`. The weighted vectors below are the target. See
 > [apps/api/src/search/README.md](apps/api/src/search/README.md) for what runs today.
 
 In SQL terms (in the code this is `.generatedAlwaysAs(sql\`…\`)`and`index().using('gin', …)`in`schema.ts`):
@@ -150,10 +150,10 @@ function or a trigger, and document the choice (see roadmap task 3.1).
 }
 ```
 
-> **Built so far:** `GET /api/search?q=&limit=&offset=` searches users by name with `websearch_to_tsquery` and
-> `ts_rank`. It returns `query`, `users` (`id`, `name`, `email`, `rank`), `total.users`, a `hint` (for an empty or
-> stop-words-only query), and `debug.sql` as `[{ text, params }]` with `debug.tookMs`. The other parameters come
-> in later tasks.
+> **Built so far:** `GET /api/search?q=&limit=&offset=` searches users by name, matching the beginning of each word
+> (`jur` → `to_tsquery('simple', 'jur:*')`; `-word` excludes, `or` is OR), ranked with `ts_rank`. It returns
+> `query`, `users` (`id`, `name`, `email`, `rank`), `total.users`, a `hint` (for a query with no words), and
+> `debug.sql` as `[{ text, params }]` with `debug.tookMs`. The other parameters come in later tasks.
 
 In `raw` mode, a `tsquery` syntax error returns `400` with Postgres's error message, so you learn the syntax by
 trying it.

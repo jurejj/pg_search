@@ -31,25 +31,42 @@ describe('Search API (users by name)', () => {
     const res = await search({ q: 'LOVELACE' });
 
     expect(names(res)).toEqual(['Ada Lovelace']);
-    expect(res.query).toEqual({ q: 'LOVELACE', tsquery: "'lovelac'" });
+    expect(res.query).toEqual({ q: 'LOVELACE', tsquery: "'lovelace':*" });
     expect(res.total.users).toBe(1);
     expect(res.hint).toBeNull();
     expect(res.users[0]!.rank).toBeGreaterThan(0);
   });
 
-  it('stems words with the english configuration, so "robert" finds "Roberts"', async () => {
-    await fx.user({ name: 'Julia Roberts' });
-
-    expect(names(await search({ q: 'robert' }))).toEqual(['Julia Roberts']);
-  });
-
-  it('matches whole words only, not prefixes', async () => {
+  it('matches the beginning of each word', async () => {
     await fx.user({ name: 'Ada Lovelace' });
+    await fx.user({ name: 'Adam Smith' });
 
-    expect(names(await search({ q: 'love' }))).toEqual([]);
+    expect(names(await search({ q: 'love' }))).toEqual(['Ada Lovelace']);
+    expect(names(await search({ q: 'ad' })).sort()).toEqual(['Ada Lovelace', 'Adam Smith']);
+    expect(names(await search({ q: 'ada lov' }))).toEqual(['Ada Lovelace']);
+    // A prefix of the word, not any part of it.
+    expect(names(await search({ q: 'lace' }))).toEqual([]);
   });
 
-  it('supports websearch syntax: AND by default, "or", and -exclude', async () => {
+  it('keeps names as written (simple configuration: no stemming, no stop words)', async () => {
+    await fx.user({ name: 'Julia Roberts' });
+    await fx.user({ name: 'Will Robert' });
+
+    // "roberts" is not stemmed to "robert", so it doesn't find "Robert".
+    expect(names(await search({ q: 'roberts' }))).toEqual(['Julia Roberts']);
+    // "Will" is a stop word in english, but a name here.
+    expect(names(await search({ q: 'will' }))).toEqual(['Will Robert']);
+  });
+
+  it('accepts accented letters, and splits words the way the parser does', async () => {
+    await fx.user({ name: 'Antonín Dvořák' });
+    await fx.user({ name: "Conan O'Brien" });
+
+    expect(names(await search({ q: 'dvoř' }))).toEqual(['Antonín Dvořák']);
+    expect(names(await search({ q: "o'bri" }))).toEqual(["Conan O'Brien"]);
+  });
+
+  it('ANDs words by default, and supports "or" and -exclude', async () => {
     await fx.user({ name: 'Ada Lovelace' });
     await fx.user({ name: 'Ada Smith' });
     await fx.user({ name: 'Grace Hopper' });
@@ -59,9 +76,9 @@ describe('Search API (users by name)', () => {
       'Ada Lovelace',
       'Grace Hopper',
     ]);
-    const excluded = await search({ q: 'ada -smith' });
+    const excluded = await search({ q: 'ada -smi' });
     expect(names(excluded)).toEqual(['Ada Lovelace']);
-    expect(excluded.query.tsquery).toBe("'ada' & !'smith'");
+    expect(excluded.query.tsquery).toBe("'ada':* & !'smi':*");
   });
 
   it('searches the name only, not the email or bio', async () => {
@@ -112,25 +129,38 @@ describe('Search API (users by name)', () => {
     expect(res.debug.sql).toEqual([]);
   });
 
-  it('returns a hint for a query of only stop words, without searching', async () => {
-    await fx.user({ name: 'The Who' });
+  it('returns a hint for a query with no words, without searching', async () => {
+    await fx.user({ name: 'Ada Lovelace' });
 
-    const res = await search({ q: 'the' });
+    const res = await search({ q: '-- !! **' });
 
     expect(res.query.tsquery).toBe('');
     expect(res.users).toEqual([]);
-    expect(res.hint).toMatch(/stop words/);
-    expect(res.debug.sql).toHaveLength(1);
+    expect(res.hint).toMatch(/letter or digit/);
+    expect(res.debug.sql).toEqual([]);
+  });
+
+  it('turns tsquery syntax that a user types into plain words, instead of failing', async () => {
+    await fx.user({ name: 'Ada Lovelace' });
+
+    const res = await search({ q: "ada:* & (lov | !') <->" });
+
+    expect(names(res)).toEqual(['Ada Lovelace']);
+    expect(res.query.tsquery).toBe("'ada':* & 'lov':*");
   });
 
   it('shows the SQL it ran, with the input bound as a parameter', async () => {
     const res = await search({ q: "o'brien; drop table users" });
 
     const statements = res.debug.sql.map((s) => s.text).join('\n');
-    expect(statements).toContain('websearch_to_tsquery($1::regconfig, $2) AS "query"');
+    expect(statements).toContain('to_tsquery($1::regconfig, $2) AS "query"');
     expect(statements).toContain('@@ "query"');
-    expect(statements).not.toContain('drop table');
-    expect(res.debug.sql[1]!.params).toEqual(['english', "o'brien; drop table users", 20]);
+    expect(statements).not.toMatch(/drop/i);
+    expect(res.debug.sql[1]!.params).toEqual([
+      'simple',
+      '(o:* & brien:*) & drop:* & table:* & users:*',
+      20,
+    ]);
     expect(res.debug.tookMs).toBeGreaterThanOrEqual(0);
   });
 

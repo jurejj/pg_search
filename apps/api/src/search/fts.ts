@@ -11,16 +11,49 @@ import type { TextSearchConfig } from '@pg-search/shared';
 export const regconfig = (config: TextSearchConfig): SQL => sql`${config}::regconfig`;
 
 /**
- * websearch_to_tsquery(config, q): turns what a user types into a tsquery, never failing on bad
- * syntax. Unquoted words are ANDed, "quoted text" is a phrase, `or` is OR and `-word` is NOT.
+ * to_tsquery(config, text): parses tsquery syntax (`jur:* & !smith:*`). Unlike websearch_to_tsquery it
+ * fails on bad syntax, so only pass text built by prefixQuery() below, never what a user typed.
  * https://www.postgresql.org/docs/current/textsearch-controls.html#TEXTSEARCH-PARSING-QUERIES
  */
-export const websearchToTsquery = (config: TextSearchConfig, q: string): SQL =>
-  sql`websearch_to_tsquery(${regconfig(config)}, ${q})`;
+export const toTsquery = (config: TextSearchConfig, text: string): SQL =>
+  sql`to_tsquery(${regconfig(config)}, ${text})`;
+
+/** Letters (with accents) and digits: what a word is made of. Everything else separates words. */
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+
+/**
+ * Turns search-box input into to_tsquery text where every word is a prefix (`word:*`), so `jur`
+ * finds Jure. Words are ANDed, `or` between words is OR and `-word` excludes, as in websearch.
+ * Only words, `:*` and the operators `& | ! ( )` make it into the output, so it always parses.
+ * It's still sent as a bound parameter. Returns '' when there are no words.
+ *
+ *   `kri obe`      → `kri:* & obe:*`
+ *   `ada or grace` → `ada:* | grace:*`
+ *   `kris -smith`  → `kris:* & !smith:*`
+ *   `o'brien`      → `(o:* & brien:*)`   (the parser splits it the same way)
+ */
+export function prefixQuery(input: string): string {
+  const groups: string[][] = [[]]; // ORed groups of ANDed terms
+  for (const token of input.split(/\s+/)) {
+    if (token.toLowerCase() === 'or') {
+      if (groups.at(-1)!.length > 0) groups.push([]);
+      continue;
+    }
+    const words = token.match(WORD);
+    if (!words) continue;
+    const prefixes = words.map((w) => `${w}:*`);
+    const term = prefixes.length === 1 ? prefixes[0]! : `(${prefixes.join(' & ')})`;
+    groups.at(-1)!.push(token.startsWith('-') ? `!${term}` : term);
+  }
+  return groups
+    .filter((terms) => terms.length > 0)
+    .map((terms) => terms.join(' & '))
+    .join(' | ');
+}
 
 /**
  * The parsed query, computed once in FROM and referred to by name, as the docs write it:
- * `FROM users, websearch_to_tsquery('english', 'kris') query WHERE search_vector @@ query`.
+ * `FROM users, to_tsquery('simple', 'kri:*') query WHERE search_vector @@ query`.
  * The name is a fixed identifier, never request data.
  * https://www.postgresql.org/docs/current/textsearch-controls.html#TEXTSEARCH-RANKING
  */

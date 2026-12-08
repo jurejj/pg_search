@@ -4,10 +4,10 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SearchQuery, SearchResponse } from '@pg-search/shared';
 import { DRIZZLE, type Db } from '../db/db.module';
 import { users } from '../db/schema';
-import { asQuery, matches, numnode, QUERY, tsRank, websearchToTsquery } from './fts';
+import { asQuery, matches, numnode, prefixQuery, QUERY, toTsquery, tsRank } from './fts';
 
-/** Must match the configuration of users.search_vector, or stemmed words won't line up. */
-const CONFIG = 'english' as const;
+/** Must match the configuration of users.search_vector ('simple': lowercased, not stemmed). */
+const CONFIG = 'simple' as const;
 
 type Statement = SearchResponse['debug']['sql'][number];
 
@@ -34,12 +34,16 @@ export class SearchService {
 
     if (!q) return empty('', 'Type a name to search for.', [], 0);
 
-    // websearch_to_tsquery($1::regconfig, $2) AS query, computed once per statement in FROM.
-    const fromQuery = asQuery(websearchToTsquery(CONFIG, q));
+    // Every word becomes a prefix: "jur obe" → 'jur:* & obe:*'. See prefixQuery() in fts.ts.
+    const text = prefixQuery(q);
+    if (!text) return empty('', 'Nothing to search for: type at least one letter or digit.', [], 0);
+
+    // to_tsquery($1::regconfig, $2) AS query, computed once per statement in FROM.
+    const fromQuery = asQuery(toTsquery(CONFIG, text));
     const started = performance.now();
 
-    // 1. What did the input parse into? An empty tsquery (only stop words, or only punctuation)
-    //    matches nothing, so say so instead of searching.
+    // 1. What did Postgres make of it? An empty tsquery matches nothing, so say so instead of
+    //    searching. ('simple' has no stop words, so this is a safety net.)
     const parse = sql`SELECT ${QUERY}::text AS tsquery, ${numnode(QUERY)} AS nodes FROM ${fromQuery}`;
     const { rows } = await this.db.execute<{ tsquery: string; nodes: number }>(parse);
     const { tsquery, nodes } = rows[0]!;
@@ -48,7 +52,7 @@ export class SearchService {
     if (nodes === 0) {
       return empty(
         tsquery,
-        'Nothing to search for: the query has only stop words (like "the" or "and") or no words.',
+        'Nothing to search for: the query has no words Postgres can search for.',
         [parseStatement],
         elapsed(started),
       );

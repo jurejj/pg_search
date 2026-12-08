@@ -101,7 +101,7 @@ function UsersPage() {
       <div className="mb-4">
         <SearchInput
           label="Search users by name"
-          placeholder="Search by name: ada lovelace, kris -smith, ada or grace"
+          placeholder="Search by name: kri, ada lov, kris -smi, ada or grace"
           value={q}
           // A new search starts on page 1; replace, so each keystroke isn't a history entry.
           onSearch={(next) =>
@@ -210,7 +210,8 @@ function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
         <EmptyState title={data.hint} />
       ) : data.total.users === 0 ? (
         <EmptyState title={`No users match “${data.query.q}”`}>
-          Search looks at names only, and matches whole words (after stemming), not parts of words.
+          Search looks at names only, and matches the beginning of each word: “lov” finds Lovelace,
+          but “lace” doesn't.
         </EmptyState>
       ) : data.users.length === 0 ? (
         <EmptyState title="Nothing on this page">

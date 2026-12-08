@@ -141,6 +141,9 @@ phase 2.
       `debug.sql` and `debug.tookMs`. On `/users`, a search box above the table (`?q=` in the URL, debounced)
       shows the matches with their rank and the parsed tsquery. 6.1 and 6.2 extend this to the weighted vectors,
       notes and `scope`.
+      _Then:_ prefix matching (`jur` finds Jure) with `to_tsquery` and `:*`, the query text built by
+      `prefixQuery()` from the words typed, and the name vector switched to `simple` (migration
+      `0002_users_name_simple`, hand-edited to `SET EXPRESSION` because drizzle-kit's drop-and-add lost the index).
       _Note:_ `debug.sql` is `[{ text, params }]`. The tsquery is written once, in FROM (as a cross join named
       `query`), as in the docs. `EXPLAIN` shows a Bitmap Index Scan with bound parameters.
 

@@ -27,13 +27,14 @@ export const users = pgTable(
     bio: text('bio'),
     /**
      * Full-text search vector, kept up to date by Postgres (a stored generated column).
-     * Name only for now; email and bio come later. The configuration is spelled out
-     * ('english'::regconfig), which makes the expression immutable, as a generated column needs.
+     * Name only for now; email and bio come later. The configuration is spelled out, which makes
+     * the expression immutable, as a generated column needs. 'simple' lowercases but doesn't stem
+     * or drop stop words, so names stay as written and prefix search ('jur:*') is predictable.
      * https://www.postgresql.org/docs/current/textsearch-tables.html#TEXTSEARCH-TABLES-INDEX
      */
     searchVector: tsvector('search_vector')
       .notNull()
-      .generatedAlwaysAs(sql`to_tsvector('english'::regconfig, name)`),
+      .generatedAlwaysAs(sql`to_tsvector('simple'::regconfig, name)`),
     ...timestamps,
   },
   (t) => [index('users_search_idx').using('gin', t.searchVector)],
