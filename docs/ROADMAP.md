@@ -135,6 +135,15 @@ phase 2.
 
 ## M6: Search API
 
+- [x] **6.0 First slice: users by name.** _(added at the user's request: start small and grow)_ `users.search_vector`
+      = `to_tsvector('english'::regconfig, name)` with a GIN index (migration `0001_users_name_search`), and
+      `GET /api/search?q=` over it with `websearch_to_tsquery` and `ts_rank`, `query.tsquery`, `total`, `hint`,
+      `debug.sql` and `debug.tookMs`. On `/users`, a search box above the table (`?q=` in the URL, debounced)
+      shows the matches with their rank and the parsed tsquery. 6.1 and 6.2 extend this to the weighted vectors,
+      notes and `scope`.
+      _Note:_ `debug.sql` is `[{ text, params }]`. The tsquery is written once, in FROM (as a cross join named
+      `query`), as in the docs. `EXPLAIN` shows a Bitmap Index Scan with bound parameters.
+
 - [ ] **6.1 Search vectors and GIN indexes.** Add a `tsvector` `customType` in `src/db/types.ts`, then the weighted
       `search_vector` columns in `schema.ts` (declared with `generatedAlwaysAs()` and a Drizzle `sql` template) and GIN
       indexes via `index().using('gin', …)`, as in the README. Run `db:generate` and check the SQL. Work out how to put

@@ -2,6 +2,7 @@
 // After changing it, run `pnpm db:generate` and commit the generated migration.
 import { relations, sql } from 'drizzle-orm';
 import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { tsvector } from './types';
 
 /** uuidv7() is built into Postgres 18: time-ordered ids, so inserts append to the index. */
 const id = () =>
@@ -17,13 +18,26 @@ const timestamps = {
     .$onUpdate(() => new Date()),
 };
 
-export const users = pgTable('users', {
-  id: id(),
-  name: text('name').notNull(),
-  email: text('email').notNull().unique('users_email_unique'),
-  bio: text('bio'),
-  ...timestamps,
-});
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    email: text('email').notNull().unique('users_email_unique'),
+    bio: text('bio'),
+    /**
+     * Full-text search vector, kept up to date by Postgres (a stored generated column).
+     * Name only for now; email and bio come later. The configuration is spelled out
+     * ('english'::regconfig), which makes the expression immutable, as a generated column needs.
+     * https://www.postgresql.org/docs/current/textsearch-tables.html#TEXTSEARCH-TABLES-INDEX
+     */
+    searchVector: tsvector('search_vector')
+      .notNull()
+      .generatedAlwaysAs(sql`to_tsvector('english'::regconfig, name)`),
+    ...timestamps,
+  },
+  (t) => [index('users_search_idx').using('gin', t.searchVector)],
+);
 
 export const notes = pgTable(
   'notes',

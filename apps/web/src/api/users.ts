@@ -27,7 +27,11 @@ export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateUserInput) => api.post('/users', userSchema, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users.lists }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.users.lists }),
+        qc.invalidateQueries({ queryKey: queryKeys.search.all }),
+      ]),
   });
 }
 
@@ -38,6 +42,7 @@ export function useUpdateUser(id: string) {
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.users.all }),
+        qc.invalidateQueries({ queryKey: queryKeys.search.all }),
         // Note lists show the author's name.
         qc.invalidateQueries({ queryKey: queryKeys.notes.lists }),
       ]),
@@ -52,6 +57,7 @@ export function useDeleteUser() {
       qc.removeQueries({ queryKey: queryKeys.users.detail(id) });
       return Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.users.lists }),
+        qc.invalidateQueries({ queryKey: queryKeys.search.all }),
         // Their notes are gone too (ON DELETE CASCADE).
         qc.invalidateQueries({ queryKey: queryKeys.notes.all }),
       ]);

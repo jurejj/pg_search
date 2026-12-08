@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (to_tsvector('english'::regconfig, name)) STORED NOT NULL;--> statement-breakpoint
+CREATE INDEX "users_search_idx" ON "users" USING gin ("search_vector");

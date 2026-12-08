@@ -1,4 +1,4 @@
-import type { AnalyzeQuery, ListNotesQuery, PaginationQuery } from '@pg-search/shared';
+import type { AnalyzeQuery, ListNotesQuery, PaginationQuery, SearchQuery } from '@pg-search/shared';
 
 /** Every TanStack Query key, so invalidation can target whole groups (e.g. all user lists). */
 export const queryKeys = {
@@ -14,5 +14,9 @@ export const queryKeys = {
     all: ['notes'] as const,
     lists: ['notes', 'list'] as const,
     list: (params: ListNotesQuery) => ['notes', 'list', params] as const,
+  },
+  search: {
+    all: ['search'] as const,
+    results: (params: SearchQuery) => ['search', params] as const,
   },
 };

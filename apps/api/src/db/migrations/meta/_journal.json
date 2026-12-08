@@ -8,6 +8,13 @@
       "when": 1796723956869,
       "tag": "0000_users_and_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796730497619,
+      "tag": "0001_users_name_search",
+      "breakpoints": true
     }
   ]
 }

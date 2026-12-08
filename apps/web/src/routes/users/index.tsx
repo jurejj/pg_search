@@ -2,35 +2,44 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { useState } from 'react';
-import type { UserListItem } from '@pg-search/shared';
+import type { UserHit, UserListItem } from '@pg-search/shared';
+import { searchQuery } from '../../api/search';
 import { useCreateUser, usersListQuery } from '../../api/users';
 import { DataTable } from '../../components/DataTable';
 import { Pagination } from '../../components/Pagination';
+import { SearchInput } from '../../components/SearchInput';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
 import { Button, Card, PageHeader } from '../../components/ui';
 import { UserForm } from '../../components/users/UserForm';
-import { formatDate, formatNumber } from '../../lib/format';
-import { pageParams, toPageSearch, validatePageSearch } from '../../lib/search';
+import { formatDate, formatNumber, formatRank } from '../../lib/format';
+import { pageParams, toPageSearch, validatePageSearch, type PageSearch } from '../../lib/search';
+
+/** `?q=` is the name search; empty means the plain list. */
+interface UsersSearch extends PageSearch {
+  q?: string;
+}
 
 export const Route = createFileRoute('/users/')({
-  validateSearch: validatePageSearch,
+  validateSearch: (search: Record<string, unknown>): UsersSearch => {
+    const q = typeof search.q === 'string' ? search.q.trim().slice(0, 500) : '';
+    return { ...validatePageSearch(search), q: q || undefined };
+  },
   component: UsersPage,
 });
 
+const nameLink = (user: { id: string; name: string }) => (
+  <Link
+    to="/users/$userId"
+    params={{ userId: user.id }}
+    className="font-medium text-indigo-600 hover:underline"
+  >
+    {user.name}
+  </Link>
+);
+
 const column = createColumnHelper<UserListItem>();
 const columns = [
-  column.accessor('name', {
-    header: 'Name',
-    cell: (info) => (
-      <Link
-        to="/users/$userId"
-        params={{ userId: info.row.original.id }}
-        className="font-medium text-indigo-600 hover:underline"
-      >
-        {info.getValue()}
-      </Link>
-    ),
-  }),
+  column.accessor('name', { header: 'Name', cell: (info) => nameLink(info.row.original) }),
   column.accessor('email', { header: 'Email' }),
   column.accessor('noteCount', {
     header: 'Notes',
@@ -44,32 +53,28 @@ const columns = [
   }),
 ];
 
+const hitColumn = createColumnHelper<UserHit>();
+const hitColumns = [
+  hitColumn.accessor('name', { header: 'Name', cell: (info) => nameLink(info.row.original) }),
+  hitColumn.accessor('email', { header: 'Email' }),
+  hitColumn.accessor('rank', {
+    header: 'Rank',
+    cell: (info) => formatRank(info.getValue()),
+    meta: { className: 'text-right tabular-nums' },
+  }),
+];
+
 function UsersPage() {
-  const { page, size, limit, offset } = pageParams(Route.useSearch());
+  const search = Route.useSearch();
+  const q = search.q ?? '';
   const navigate = useNavigate({ from: Route.fullPath });
   const [creating, setCreating] = useState(false);
   const createUser = useCreateUser();
-  const { data, error, isPending, isFetching, isPlaceholderData, refetch } = useQuery(
-    usersListQuery({ limit, offset }),
-  );
-
-  const table = useReactTable({
-    data: data?.items ?? [],
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (row) => row.id,
-    manualPagination: true,
-    rowCount: data?.total ?? 0,
-  });
-
-  const goTo = (nextPage: number, nextSize: number) =>
-    void navigate({ search: toPageSearch(nextPage, nextSize) });
 
   return (
     <div>
       <PageHeader
         title="Users"
-        description={data ? `${formatNumber(data.total)} users` : undefined}
         actions={
           !creating && (
             <Button variant="primary" onClick={() => setCreating(true)}>
@@ -93,6 +98,48 @@ function UsersPage() {
         </Card>
       )}
 
+      <div className="mb-4">
+        <SearchInput
+          label="Search users by name"
+          placeholder="Search by name: ada lovelace, kris -smith, ada or grace"
+          value={q}
+          // A new search starts on page 1; replace, so each keystroke isn't a history entry.
+          onSearch={(next) =>
+            void navigate({
+              search: (prev) => ({ ...prev, q: next || undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
+      </div>
+
+      {q ? <UserSearchResults q={q} search={search} /> : <UserList search={search} />}
+    </div>
+  );
+}
+
+/** All users, newest first. */
+function UserList({ search }: { search: UsersSearch }) {
+  const { page, size, limit, offset } = pageParams(search);
+  const navigate = useNavigate({ from: Route.fullPath });
+  const { data, error, isPending, isFetching, isPlaceholderData, refetch } = useQuery(
+    usersListQuery({ limit, offset }),
+  );
+
+  const table = useReactTable({
+    data: data?.items ?? [],
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
+    manualPagination: true,
+    rowCount: data?.total ?? 0,
+  });
+
+  const goTo = (nextPage: number, nextSize: number) =>
+    void navigate({ search: toPageSearch(nextPage, nextSize) });
+
+  return (
+    <div>
       {isPending ? (
         <LoadingState label="Loading users…" />
       ) : error ? (
@@ -116,6 +163,69 @@ function UsersPage() {
             pageSize={size}
             total={data.total}
             noun="users"
+            isFetching={isFetching}
+            onChange={goTo}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Users whose name matches `q`, best match first (GET /api/search). */
+function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
+  const { page, size, limit, offset } = pageParams(search);
+  const navigate = useNavigate({ from: Route.fullPath });
+  const { data, error, isPending, isFetching, isPlaceholderData, refetch } = useQuery(
+    searchQuery({ q, limit, offset }),
+  );
+
+  const table = useReactTable({
+    data: data?.users ?? [],
+    columns: hitColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
+    manualPagination: true,
+    rowCount: data?.total.users ?? 0,
+  });
+
+  const goTo = (nextPage: number, nextSize: number) =>
+    void navigate({ search: (prev) => ({ ...prev, ...toPageSearch(nextPage, nextSize) }) });
+
+  if (isPending) return <LoadingState label="Searching…" />;
+  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+
+  return (
+    <div>
+      {data.query.tsquery && (
+        <p className="mb-3 text-sm text-slate-500">
+          Postgres searched for{' '}
+          <code className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">
+            {data.query.tsquery}
+          </code>{' '}
+          in {formatNumber(data.debug.tookMs)} ms
+        </p>
+      )}
+      {data.hint ? (
+        <EmptyState title={data.hint} />
+      ) : data.total.users === 0 ? (
+        <EmptyState title={`No users match “${data.query.q}”`}>
+          Search looks at names only, and matches whole words (after stemming), not parts of words.
+        </EmptyState>
+      ) : data.users.length === 0 ? (
+        <EmptyState title="Nothing on this page">
+          <button className="text-indigo-600 hover:underline" onClick={() => goTo(1, size)}>
+            Go to the first page
+          </button>
+        </EmptyState>
+      ) : (
+        <>
+          <DataTable table={table} dimmed={isPlaceholderData} />
+          <Pagination
+            page={page}
+            pageSize={size}
+            total={data.total.users}
+            noun="matches"
             isFetching={isFetching}
             onChange={goTo}
           />
