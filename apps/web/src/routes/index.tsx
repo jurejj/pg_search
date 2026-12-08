@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { TextSearchConfig } from '@pg-search/shared';
-import { analyzeQuery, healthQuery } from '../api/queries';
+import { analyzeQuery, healthQuery } from '../api/system';
 import { useDebounced } from '../lib/useDebounced';
 import { Card } from '../components/ui';
 

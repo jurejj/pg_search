@@ -100,7 +100,7 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
 
 - [x] **4.1 Layout and routing.** Root layout with nav (Home, Users), a not-found page, and a TanStack Query client in
       the router context. The home page keeps the DB info card and the `to_tsvector` playground built in M0.
-- [ ] **4.2 API client and hooks.** Extend the typed `fetch` wrapper in `src/api/` (it already parses responses with
+- [x] **4.2 API client and hooks.** Extend the typed `fetch` wrapper in `src/api/` (it already parses responses with
       the shared Zod schemas) with POST, PATCH and DELETE. Add query and mutation hooks for users and notes, all keyed
       through the `queryKeys` factory.
       _Accept:_ Vitest is set up for web. Tests cover the client's error handling (non-2xx, validation errors, network
