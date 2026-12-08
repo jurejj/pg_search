@@ -10,6 +10,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 const NAV: Array<{ to: '/' | '/users' | '/notes'; label: string; exact?: boolean }> = [
   { to: '/', label: 'Home', exact: true },
+  { to: '/users', label: 'Users' },
+  { to: '/notes', label: 'Notes' },
 ];
 
 function NavLink({ to, exact, children }: { to: string; exact?: boolean; children: ReactNode }) {

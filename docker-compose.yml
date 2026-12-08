@@ -42,6 +42,8 @@ services:
 
   api:
     <<: *node
+    # So `docker compose exec api pnpm <script>` runs the api's own scripts.
+    working_dir: /app/apps/api
     # Rebuilds packages/shared on change, and restarts Nest on change.
     command: pnpm --parallel --filter @pg-search/shared --filter @pg-search/api dev
     ports:
@@ -54,6 +56,7 @@ services:
 
   web:
     <<: *node
+    working_dir: /app/apps/web
     command: pnpm --filter @pg-search/web dev
     ports:
       - '5173:5173'

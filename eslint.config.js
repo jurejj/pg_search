@@ -29,7 +29,12 @@ export default tseslint.config(
     files: ['apps/web/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },
-    rules: reactHooks.configs.recommended.rules,
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      // React Compiler diagnostics; this project doesn't use the compiler, and TanStack Table
+      // (useReactTable) is reported as an "incompatible library" for it.
+      'react-hooks/incompatible-library': 'off',
+    },
   },
   {
     rules: {

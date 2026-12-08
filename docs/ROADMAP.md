@@ -106,20 +106,24 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
       _Accept:_ Vitest is set up for web. Tests cover the client's error handling (non-2xx, validation errors, network
       failure).
 
-## M5: Users and notes UI
+## M5: Users and notes UI ✅
 
-- [ ] **5.1 Users page (`/users`).** Show a TanStack Table with name, email, note count and created date, with
+- [x] **5.1 Users page (`/users`).** Show a TanStack Table with name, email, note count and created date, with
       pagination (in URL search params) and a "New user" form (TanStack Form + Zod). An email conflict appears as a
       field error.
-- [ ] **5.2 User detail (`/users/$userId`).** Show the user's info with an edit form, a delete button with a confirm
+- [x] **5.2 User detail (`/users/$userId`).** Show the user's info with an edit form, a delete button with a confirm
       step, their notes list (newest first), and add, edit and delete note forms. Mutations invalidate the right
       queries.
-- [ ] **5.3 Notes page (`/notes`).** Show all notes in a TanStack Table (title, author, tags, created date) with
+- [x] **5.3 Notes page (`/notes`).** Show all notes in a TanStack Table (title, author, tags, created date) with
       pagination, and a link to each note's user.
-- [ ] **5.4 States and polish.** Every page has loading, empty and error states. Forms disable while submitting and
+- [x] **5.4 States and polish.** Every page has loading, empty and error states. Forms disable while submitting and
       show server errors.
       _Accept:_ Vitest + Testing Library tests for the user form (validation and the 409 field error) and the delete
       confirm.
+      _Note:_ 5.1–5.4 landed as one commit (the routes share forms, table and pagination). TanStack Table is pinned
+      to v8 (v9 has a new API). The shared package exports the per-field schemas (`userNameSchema`, …) so form
+      values type-check against them. Queries don't retry 4xx responses. Compose sets `working_dir` per service so
+      `docker compose exec api|web pnpm …` runs that app's scripts.
 
 **Phase 1 checkpoint:** after `docker compose down -v`, `docker compose up --build`, `db:migrate` and `db:seed`, you
 can browse, create, edit and delete users and notes in the UI. Stop here and check with the user before starting

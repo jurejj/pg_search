@@ -30,17 +30,27 @@ export const userWithNotesSchema = userSchema.extend({
 
 export type UserWithNotes = z.infer<typeof userWithNotesSchema>;
 
+/** Field rules, shared by the API schemas below and the web forms. */
+export const userNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Name is required')
+  .max(200, 'Name is too long (max 200)');
+
+/** Stored lowercased, so uniqueness is effectively case-insensitive. */
+export const userEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email('Enter a valid email address').max(320, 'Email is too long'));
+
+export const userBioSchema = z.string().trim().max(5_000, 'Bio is too long (max 5,000 characters)');
+
 const userFields = {
-  name: z.string().trim().min(1).max(200),
-  /** Stored lowercased, so uniqueness is effectively case-insensitive. */
-  email: z.string().trim().toLowerCase().pipe(z.email().max(320)),
+  name: userNameSchema,
+  email: userEmailSchema,
   /** An empty bio is stored as null. */
-  bio: z
-    .string()
-    .trim()
-    .max(5_000)
-    .nullable()
-    .transform((v) => (v ? v : null)),
+  bio: userBioSchema.nullable().transform((v) => (v ? v : null)),
 };
 
 export const createUserSchema = z.object({

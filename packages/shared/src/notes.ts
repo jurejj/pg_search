@@ -25,13 +25,24 @@ export type NoteList = z.infer<typeof noteListSchema>;
 
 /** Tags are trimmed, lowercased and de-duplicated. */
 const tagsSchema = z
-  .array(z.string().trim().toLowerCase().min(1).max(50))
-  .max(20)
+  .array(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1, 'Tags cannot be empty')
+      .max(50, 'Tags are at most 50 characters'),
+  )
+  .max(20, 'At most 20 tags')
   .transform((tags) => [...new Set(tags)]);
 
 const noteFields = {
-  title: z.string().trim().min(1).max(200),
-  body: z.string().trim().min(1).max(20_000),
+  title: z.string().trim().min(1, 'Title is required').max(200, 'Title is too long (max 200)'),
+  body: z
+    .string()
+    .trim()
+    .min(1, 'Write something')
+    .max(20_000, 'Note is too long (max 20,000 characters)'),
   tags: tagsSchema,
 };
 
