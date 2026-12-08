@@ -1,0 +1,266 @@
+# Postgres full-text search showcase
+
+A small web app that shows what **plain PostgreSQL full-text search** can do. It uses no extensions and no search
+engines, only the features described in the
+[Postgres text search docs](https://www.postgresql.org/docs/current/textsearch.html).
+
+You create **users**, attach **notes** to them, and search across both. The app also shows *how* Postgres handled
+the search: the `tsquery` your input became, the rank of each hit, highlighted fragments, the SQL that ran, and its
+query plan.
+
+> Status: in development. See [docs/ROADMAP.md](docs/ROADMAP.md) for what is built and what is next.
+
+---
+
+## What it demonstrates
+
+| Postgres feature                                         | Where you see it in the app                              |
+| -------------------------------------------------------- | -------------------------------------------------------- |
+| `tsvector` / `to_tsvector`, stored generated columns      | Every user and note has a `search_vector` column         |
+| Field weights with `setweight` (A/B/C/D)                 | A title match outranks a body match                      |
+| GIN index on `tsvector`                                  | "Show plan" (`EXPLAIN ANALYZE`) shows a Bitmap Index Scan |
+| `websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery`, `to_tsquery` | Search **syntax** selector                       |
+| Operators `&`, `\|`, `!`, `<->`, `<N>`, prefix `:*`      | Raw `to_tsquery` mode, plus example queries               |
+| `ts_rank` and `ts_rank_cd`, with normalization flags      | **Rank** selector, score shown on every result            |
+| `ts_headline`                                            | Highlighted fragments with `<mark>`                       |
+| Text search configurations (`english`, `simple`)          | **Analyzer** page shows stemming and stop words           |
+| `ts_debug`, `ts_lexize`, `querytree`                     | **Analyzer** page: how text and queries are parsed        |
+| `ts_stat`                                                | **Words** page: most frequent lexemes in the corpus       |
+
+## Features
+
+- **Users**: create, list, edit and delete users (name, email, bio).
+- **Notes**: each note belongs to one user (title, body, tags). Create, edit and delete them from the user's page.
+- **Search** across users and notes:
+  - syntax: `websearch` (default, Google-like: `"exact phrase" -exclude or`), `plain`, `phrase`, `raw`
+    (`to_tsquery` operators)
+  - scope: all, users only, notes only, or the notes of one user
+  - rank function: `ts_rank` or `ts_rank_cd`
+  - highlighted fragments from `ts_headline`
+  - a **debug panel** with the parsed `tsquery`, the SQL, the time it took, and an optional `EXPLAIN ANALYZE`
+- **Analyzer**: paste text, pick a configuration, and see the `ts_debug` output token by token, plus what a query
+  turns into.
+- **Words**: the top lexemes across all notes (`ts_stat`).
+- **Seed data**: one command loads a deterministic fake dataset, so search has something to work with.
+
+## Tech stack
+
+Deliberately small:
+
+| Layer      | Choice                                                                      |
+| ---------- | --------------------------------------------------------------------------- |
+| Database   | Official `postgres` image (18.x, pinned). Core features only, no extensions |
+| Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations |
+| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table |
+| Styling    | Tailwind CSS                                                                |
+| Validation | Zod schemas in a shared package, used by both API and web                   |
+| Tooling    | pnpm workspaces, Docker Compose for everything                              |
+| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)   |
+
+## Architecture
+
+```
+┌──────────────┐   /api/*    ┌──────────────┐    SQL     ┌────────────────────────┐
+│  web (Vite)  │ ──────────▶ │  api (Nest)  │ ─────────▶ │  db (postgres:18.x)    │
+│  :5173       │   proxied   │  :3000       │  Drizzle   │  :5432, GIN + tsvector │
+└──────────────┘             └──────────────┘            └────────────────────────┘
+```
+
+- The browser only talks to the Vite dev server. Vite proxies `/api/*` to the `api` container.
+- The API owns the schema. It is defined in Drizzle (`apps/api/src/db/schema.ts`), including the generated
+  `tsvector` columns and GIN indexes. drizzle-kit generates SQL migrations from it, and `pnpm db:migrate` applies
+  them.
+- CRUD goes through the Drizzle query builder. Full-text search uses Drizzle plus small `sql\`\`` fragments for the
+  Postgres FTS functions, so the SQL stays close to the Postgres docs. `.toSQL()` feeds the debug panel.
+- All search SQL lives in one module (`apps/api/src/search`), so the showcase queries are easy to find and read.
+
+### Data model
+
+```
+users                                    notes
+───────────────────────────────          ─────────────────────────────────────────
+id             uuid PK                   id             uuid PK
+name           text not null             user_id        uuid FK → users.id (cascade)
+email          text unique not null      title          text not null
+bio            text                      body           text not null
+search_vector  tsvector GENERATED        tags           text[] default '{}'
+created_at     timestamptz               search_vector  tsvector GENERATED
+updated_at     timestamptz               created_at     timestamptz
+                                         updated_at     timestamptz
+```
+
+In SQL terms (in the code this is `.generatedAlwaysAs(sql\`…\`)` and `index().using('gin', …)` in
+`schema.ts`):
+
+```sql
+-- users: name matters most, then bio. Email uses 'simple' (no stemming).
+search_vector tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
+    setweight(to_tsvector('simple',  coalesce(email, '')), 'A') ||
+    setweight(to_tsvector('english', coalesce(bio, '')), 'B')
+) STORED
+
+-- notes: title > tags > body
+search_vector tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+    setweight(to_tsvector('english', <tags as text>), 'B') ||
+    setweight(to_tsvector('english', coalesce(body, '')), 'C')
+) STORED
+
+CREATE INDEX users_search_idx ON users USING GIN (search_vector);
+CREATE INDEX notes_search_idx ON notes USING GIN (search_vector);
+```
+
+A generated column needs immutable expressions, so the configuration is always passed explicitly
+(`'english'::regconfig`). Converting `tags` to text has to be immutable too. If it isn't, use an immutable wrapper
+function or a trigger, and document the choice (see roadmap task 3.1).
+
+### API
+
+| Method | Path                     | Purpose                                                  |
+| ------ | ------------------------ | -------------------------------------------------------- |
+| GET    | `/api/health`            | Liveness check and Postgres version                      |
+| GET    | `/api/users`             | List users (paginated)                                   |
+| POST   | `/api/users`             | Create a user                                            |
+| GET    | `/api/users/:id`         | Get one user, with their notes                           |
+| PATCH  | `/api/users/:id`         | Update a user                                            |
+| DELETE | `/api/users/:id`         | Delete a user and their notes                            |
+| GET    | `/api/notes?userId=`     | List notes, optionally for one user                      |
+| POST   | `/api/notes`             | Create a note                                            |
+| PATCH  | `/api/notes/:id`         | Update a note                                            |
+| DELETE | `/api/notes/:id`         | Delete a note                                            |
+| GET    | `/api/search`            | Full-text search (see below)                             |
+| GET    | `/api/analyze`           | `ts_debug` of a text, and the `tsquery` for a query       |
+| GET    | `/api/words`             | Top lexemes via `ts_stat`                                |
+
+`GET /api/search?q=coffee -tea&syntax=websearch|plain|phrase|raw&scope=all|users|notes&userId=&rank=ts_rank|ts_rank_cd&explain=false&limit=20&offset=0`
+
+```jsonc
+{
+  "query": { "q": "coffee -tea", "syntax": "websearch", "tsquery": "'coffe' & !'tea'" },
+  "users": [{ "id": "…", "name": "…", "rank": 0.61, "headline": "loves <mark>coffee</mark> …" }],
+  "notes": [{ "id": "…", "userId": "…", "title": "…", "rank": 0.83, "headline": "…" }],
+  "total": { "users": 3, "notes": 41 },
+  "debug": { "sql": ["SELECT …"], "tookMs": 3.1, "plan": null }
+}
+```
+
+In `raw` mode, a `tsquery` syntax error returns `400` with Postgres's error message, so you learn the syntax by
+trying it.
+
+### Frontend routes
+
+| Route              | Page                                                                    |
+| ------------------ | ----------------------------------------------------------------------- |
+| `/`                | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params |
+| `/users`           | User table (TanStack Table) and a "new user" form                       |
+| `/users/$userId`   | User details, their notes, and add, edit and delete note forms          |
+| `/analyze`         | Text and query analyzer (`ts_debug`, `querytree`)                        |
+| `/words`           | Most frequent lexemes (`ts_stat`)                                        |
+
+## Project layout
+
+```
+.
+├── docker-compose.yml        # db, api, web
+├── .env.example              # copy to .env
+├── apps/
+│   ├── api/                  # NestJS app
+│   │   ├── src/
+│   │   │   ├── db/           # Drizzle schema.ts, client, migrate script, migrations/ (generated), seed
+│   │   │   ├── users/
+│   │   │   ├── notes/
+│   │   │   ├── search/       # ALL full-text search SQL lives here (fts.ts helpers + README.md)
+│   │   │   ├── analyze/
+│   │   │   └── health/
+│   │   ├── drizzle.config.ts
+│   │   └── test/             # e2e tests (run against the compose DB)
+│   └── web/                  # React + Vite + TanStack
+│       └── src/
+│           ├── routes/       # TanStack Router file-based routes
+│           ├── api/          # fetch client + TanStack Query hooks
+│           └── components/
+├── packages/
+│   └── shared/               # Zod schemas + inferred types shared by api and web
+├── docs/
+│   └── ROADMAP.md            # ordered task list for agents
+├── CLAUDE.md                 # instructions for AI agents
+└── AGENTS.md                 # points to CLAUDE.md
+```
+
+## Getting started
+
+The only requirements are **Docker** and **Docker Compose v2**. You don't need Node or pnpm on the host.
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up --build
+```
+
+```bash
+docker compose exec api pnpm db:migrate
+```
+
+```bash
+docker compose exec api pnpm db:seed
+```
+
+Then open http://localhost:5173.
+
+| Service | URL / port                |
+| ------- | ------------------------- |
+| web     | http://localhost:5173     |
+| api     | http://localhost:3000/api |
+| db      | localhost:5432 (credentials in `.env`) |
+
+### Common commands
+
+Run them all through Compose:
+
+```bash
+docker compose exec api pnpm test          # API unit tests
+```
+
+```bash
+docker compose exec api pnpm test:e2e      # API e2e tests against the real DB
+```
+
+```bash
+docker compose exec web pnpm test          # web tests
+```
+
+```bash
+docker compose exec api pnpm lint && docker compose exec web pnpm lint
+```
+
+```bash
+docker compose exec api pnpm typecheck && docker compose exec web pnpm typecheck
+```
+
+```bash
+docker compose exec api pnpm db:generate   # new migration after editing schema.ts
+```
+
+```bash
+docker compose exec db psql -U postgres -d pgsearch   # poke at the DB directly
+```
+
+```bash
+docker compose down -v                     # stop and wipe the database volume
+```
+
+## Things to try in psql
+
+```sql
+SELECT to_tsvector('english', 'The quick brown foxes jumped');   -- stemming, stop words
+SELECT websearch_to_tsquery('english', '"brown fox" -lazy or dog');
+SELECT to_tsquery('english', 'quick <-> brown & !lazy');
+SELECT to_tsquery('english', 'progr:*');                          -- prefix match
+SELECT * FROM ts_debug('english', 'PostgreSQL 18 is great!');
+SELECT ts_headline('english', body, websearch_to_tsquery('english', 'coffee'),
+                   'StartSel=<mark>, StopSel=</mark>, MaxFragments=2')
+FROM notes LIMIT 3;
+```
