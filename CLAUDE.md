@@ -9,7 +9,8 @@ model and API. This file says **how to work** on it.
 
 1. Read `README.md` and `docs/ROADMAP.md`.
 2. Run `git log --oneline -20` and `git status` to see what previous agents did.
-3. Pick the **first unchecked task** in `docs/ROADMAP.md`, unless the user names a different one. Work on that task
+3. Pick the **first unchecked task** in `docs/ROADMAP.md`, unless the user names a different one. Phase 2 (search)
+   starts only when the user says so, even when phase 1 is complete. Work on that task
    only. Don't drift into later milestones.
 4. If the task is unclear or conflicts with the README, ask the user. Don't guess at product decisions.
 

@@ -8,7 +8,8 @@ You create **users**, attach **notes** to them, and search across both. The app 
 the search: the `tsquery` your input became, the rank of each hit, highlighted fragments, the SQL that ran, and its
 query plan.
 
-> Status: in development. See [docs/ROADMAP.md](docs/ROADMAP.md) for what is built and what is next.
+> Status: in development, in two phases. **Phase 1** is a plain CRUD app for users and notes. **Phase 2** adds
+> the full-text search described below. See [docs/ROADMAP.md](docs/ROADMAP.md) for what is built and what is next.
 
 ---
 
@@ -149,13 +150,15 @@ trying it.
 
 ### Frontend routes
 
-| Route            | Page                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/`              | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params |
-| `/users`         | User table (TanStack Table) and a "new user" form                                                          |
-| `/users/$userId` | User details, their notes, and add, edit and delete note forms                                             |
-| `/analyze`       | Text and query analyzer (`ts_debug`, `querytree`)                                                          |
-| `/words`         | Most frequent lexemes (`ts_stat`)                                                                          |
+| Route            | Page                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `/`              | Home: database info and a small `to_tsvector` playground                                                             |
+| `/users`         | User table (TanStack Table) and a "new user" form                                                                    |
+| `/users/$userId` | User details, their notes, and add, edit and delete note forms                                                       |
+| `/notes`         | All notes (TanStack Table), with links to their users                                                                |
+| `/search`        | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params (phase 2) |
+| `/analyze`       | Text and query analyzer (`ts_debug`, `querytree`) (phase 2)                                                          |
+| `/words`         | Most frequent lexemes (`ts_stat`) (phase 2)                                                                          |
 
 ## Project layout
 
