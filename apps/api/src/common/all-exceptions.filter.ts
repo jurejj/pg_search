@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from './pg-errors';
 
 export interface ErrorBody {
   statusCode: number;
@@ -14,20 +15,14 @@ export interface ErrorBody {
   details?: unknown;
 }
 
-/** Postgres error codes we translate into HTTP statuses. */
+/** Postgres error codes we translate into HTTP statuses when a service didn't handle them. */
 const PG_ERROR_STATUS: Record<string, { status: number; message: string }> = {
-  '23505': { status: HttpStatus.CONFLICT, message: 'Already exists' }, // unique_violation
-  '23503': { status: HttpStatus.NOT_FOUND, message: 'Referenced record not found' }, // foreign_key_violation
+  [PG_UNIQUE_VIOLATION]: { status: HttpStatus.CONFLICT, message: 'Already exists' },
+  [PG_FOREIGN_KEY_VIOLATION]: {
+    status: HttpStatus.NOT_FOUND,
+    message: 'Referenced record not found',
+  },
 };
-
-/** Finds a Postgres error code on the error or its `cause` chain (Drizzle wraps pg errors). */
-function pgErrorCode(error: unknown): string | undefined {
-  for (let e: unknown = error, depth = 0; e && typeof e === 'object' && depth < 5; depth++) {
-    if ('code' in e && typeof e.code === 'string' && /^[0-9A-Z]{5}$/.test(e.code)) return e.code;
-    e = 'cause' in e ? e.cause : undefined;
-  }
-  return undefined;
-}
 
 /** Turns any thrown error into an `ErrorBody` response. */
 export function toErrorBody(exception: unknown): ErrorBody {

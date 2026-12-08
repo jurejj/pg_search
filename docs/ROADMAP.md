@@ -76,7 +76,7 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
       index on `notes.user_id`, and Drizzle `relations` for users and notes. Run `db:generate` and review the SQL.
       _Accept:_ the generated migration matches the README data model (minus search columns).
       _Note:_ Primary keys default to Postgres 18's built-in `uuidv7()` (time-ordered), not `gen_random_uuid()`.
-- [ ] **2.3 Users CRUD.** Add `UsersModule`, using the Drizzle query builder or relational queries, with list
+- [x] **2.3 Users CRUD.** Add `UsersModule`, using the Drizzle query builder or relational queries, with list
       (paginated, newest first, with note count), get (with notes), create, patch and delete. A duplicate email
       returns 409.
       _Accept:_ e2e tests cover every route, including 400, 404 and 409.
