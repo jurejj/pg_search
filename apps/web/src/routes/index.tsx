@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { TextSearchConfig } from '@pg-search/shared';
 import { analyzeQuery, healthQuery } from '../api/queries';
-import { useDebounced } from '../useDebounced';
+import { useDebounced } from '../lib/useDebounced';
+import { Card } from '../components/ui';
 
 export const Route = createFileRoute('/')({
   component: HomePage,
@@ -27,12 +28,12 @@ function HomePage() {
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function TitledCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <Card>
       <h2 className="mb-4 text-sm font-semibold tracking-wide text-slate-500 uppercase">{title}</h2>
       {children}
-    </section>
+    </Card>
   );
 }
 
@@ -40,7 +41,7 @@ function DatabaseCard() {
   const { data, error, isPending } = useQuery(healthQuery);
 
   return (
-    <Card title="Database">
+    <TitledCard title="Database">
       {isPending && <p className="text-slate-500">Connecting…</p>}
       {error && <p className="text-red-600">Could not reach the API: {error.message}</p>}
       {data && (
@@ -55,7 +56,7 @@ function DatabaseCard() {
           <dd className="font-mono">{new Date(data.db.serverTime).toLocaleString()}</dd>
         </dl>
       )}
-    </Card>
+    </TitledCard>
   );
 }
 
@@ -67,7 +68,7 @@ function AnalyzeCard() {
   const { data, error, isFetching } = useQuery(analyzeQuery(params));
 
   return (
-    <Card title="Try it: what Postgres makes of your text">
+    <TitledCard title="Try it: what Postgres makes of your text">
       <div className="grid gap-4">
         <label className="grid gap-1 text-sm">
           <span className="text-slate-600">Text</span>
@@ -124,6 +125,6 @@ function AnalyzeCard() {
           </dl>
         )}
       </div>
-    </Card>
+    </TitledCard>
   );
 }
