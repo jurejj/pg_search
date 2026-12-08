@@ -7,7 +7,7 @@ Every search query the API runs lives in this folder, and each one is described 
 **Current scope:** users, by **name only**, matching the **beginning of each word** (`jur` finds Jure), with the
 `simple` configuration and `ts_rank`, plus **fuzzy matching** for typos (`emerih` finds Emmerich) with the
 `pg_trgm` extension. Notes, other fields, syntax modes, rank options and headlines come later
-(see `docs/ROADMAP.md`, M6).
+(see `docs/ROADMAP.md`, M7–M8).
 
 ## The search vector
 

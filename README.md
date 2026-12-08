@@ -94,15 +94,16 @@ updated_at     timestamptz               created_at     timestamptz
 ```
 
 > **Built so far:** `users.search_vector` covers the **name only** (`to_tsvector('simple'::regconfig, name)`: no
-> stemming, which suits names and prefix search), with `users_search_idx`. The weighted vectors below are the target. See
+> stemming, which suits names and prefix search), with `users_search_idx`, plus a trigram index on `name` for fuzzy
+> matching (`users_name_trgm_idx`). The weighted vectors below are the target (roadmap M7). See
 > [apps/api/src/search/README.md](apps/api/src/search/README.md) for what runs today.
 
 In SQL terms (in the code this is `.generatedAlwaysAs(sql\`…\`)`and`index().using('gin', …)`in`schema.ts`):
 
 ```sql
--- users: name matters most, then bio. Email uses 'simple' (no stemming).
+-- users: name matters most, then bio. Name and email use 'simple' (no stemming, no stop words).
 search_vector tsvector GENERATED ALWAYS AS (
-    setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
+    setweight(to_tsvector('simple',  coalesce(name, '')), 'A') ||
     setweight(to_tsvector('simple',  coalesce(email, '')), 'A') ||
     setweight(to_tsvector('english', coalesce(bio, '')), 'B')
 ) STORED
@@ -120,7 +121,7 @@ CREATE INDEX notes_search_idx ON notes USING GIN (search_vector);
 
 A generated column needs immutable expressions, so the configuration is always passed explicitly
 (`'english'::regconfig`). Converting `tags` to text has to be immutable too. If it isn't, use an immutable wrapper
-function or a trigger, and document the choice (see roadmap task 3.1).
+function or a trigger, and document the choice (see roadmap task 7.2).
 
 ### API
 

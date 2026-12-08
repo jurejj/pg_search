@@ -8,8 +8,8 @@ The work comes in two phases:
 
 - **Phase 1, plain CRUD app (M1–M5):** two tables (`users`, `notes`), seed data, a REST API and a CRUD UI. No
   full-text search yet: no `tsvector` columns, no GIN indexes, no search endpoint or page.
-- **Phase 2, full-text search (M6–M8):** added on top of the finished CRUD app. **Don't start phase 2 until the
-  user says so.**
+- **Phase 2, full-text search (M6–M10):** added on top of the finished CRUD app, in small steps the user picks.
+  It started with users' names only (M6, done). **Each later milestone starts only when the user asks for it.**
 
 Reference for everything search-related: https://www.postgresql.org/docs/current/textsearch.html
 
@@ -131,93 +131,102 @@ phase 2.
 
 ---
 
-# Phase 2: full-text search (start only when the user says so)
+# Phase 2: full-text search
 
-## M6: Search API
+Phase 2 grows from a small start: search users by name, then widen it. The user picks the next step; don't start a
+milestone they haven't asked for. Decisions so far, which later tasks build on:
 
-- [x] **6.0 First slice: users by name.** _(added at the user's request: start small and grow)_ `users.search_vector`
-      = `to_tsvector('english'::regconfig, name)` with a GIN index (migration `0001_users_name_search`), and
-      `GET /api/search?q=` over it with `websearch_to_tsquery` and `ts_rank`, `query.tsquery`, `total`, `hint`,
-      `debug.sql` and `debug.tookMs`. On `/users`, a search box above the table (`?q=` in the URL, debounced)
-      shows the matches with their rank and the parsed tsquery. 6.1 and 6.2 extend this to the weighted vectors,
-      notes and `scope`.
-      _Then:_ prefix matching (`jur` finds Jure) with `to_tsquery` and `:*`, the query text built by
-      `prefixQuery()` from the words typed, and the name vector switched to `simple` (migration
-      `0002_users_name_simple`, hand-edited to `SET EXPRESSION` because drizzle-kit's drop-and-add lost the index).
-      _Then:_ fuzzy matching for typos (`emerih` finds Emmerich). Full-text search can't do it, so the user approved
-      the `pg_trgm` extension (migration `0003`, custom) with a trigram GIN index on `name` (`0004`). Plain words
-      match by `strict_word_similarity` ≥ 0.3 (`<<%`, threshold set per transaction), after full-text hits.
-      _Note:_ `debug.sql` is `[{ text, params }]`. The tsquery is written once, in FROM (as a cross join named
-      `query`), as in the docs. `EXPLAIN` shows a Bitmap Index Scan with bound parameters.
+- **Names use the `simple` configuration** (lowercase only). `english` dropped stop words ("Will") and stemmed names
+  ("Jones" → `jone`), and it made prefixes unpredictable. Prose fields (bio, note bodies) will use `english`.
+- **The search box matches the beginning of each word.** The API builds `to_tsquery` text with `:*` from the typed
+  words (`prefixQuery()`), keeping websearch habits (`-word`, `or`). `websearch_to_tsquery` can't do prefixes.
+- **Fuzzy matching uses `pg_trgm`**, the one extension the user approved (CLAUDE.md rule 2). Fuzzy hits are always
+  labeled and listed after full-text hits.
+- **Response shape:** `query.tsquery`, `query.fuzzy`, results with `match`, `rank` and `similarity`, `total`, a
+  `hint` instead of an error for empty input, and `debug.sql` (`[{ text, params }]`) with `debug.tookMs`.
 
-- [ ] **6.1 Search vectors and GIN indexes.** Add a `tsvector` `customType` in `src/db/types.ts`, then the weighted
-      `search_vector` columns in `schema.ts` (declared with `generatedAlwaysAs()` and a Drizzle `sql` template) and GIN
-      indexes via `index().using('gin', …)`, as in the README. Run `db:generate` and check the SQL. Work out how to put
-      `tags text[]` into an immutable expression. Check whether `array_to_string` is accepted; if not, use an
-      `IMMUTABLE` SQL wrapper function created in a `--custom` migration that runs first (docs §12.2.2). Document the
-      choice. Check that a second `db:generate` produces no diff, so drizzle-kit isn't fighting the generated column.
-      _Accept:_ inserting or updating a note updates its vector, and `EXPLAIN ANALYZE` of a `@@` query on the seeded
-      data shows a Bitmap Index Scan on the GIN index (with `enable_seqscan = off` if the table is too small).
-- [ ] **6.2 Basic search.** Add `SearchModule` with `GET /api/search` and parameters `q`, `scope`, `userId`, `limit`
-      and `offset`, using `websearch_to_tsquery('english', …)` and `ts_rank`, ordered by rank. Write these as small
-      Drizzle `sql` helpers in `search/fts.ts`. The response includes `query.tsquery` (the parsed query as text),
-      totals, `debug.sql` (from `.toSQL()`) and `debug.tookMs`. An empty `q`, or a query that is only stop words (an
-      empty tsquery), returns empty results with a hint, not an error.
-      _Accept:_ e2e tests with a small fixture dataset assert that a title match outranks a body match (the weights
-      work), plus the scope filter, the `userId` filter and stemming (`running` finds `runs`).
-- [ ] **6.3 Syntax modes.** Add the `syntax` parameter: `websearch`, `plain` (`plainto_tsquery`), `phrase`
-      (`phraseto_tsquery`) and `raw` (`to_tsquery`), with the function chosen from an allowlist. In raw mode, a syntax
-      error returns 400 with Postgres's message.
-      _Accept:_ e2e tests cover `"quick brown"` phrase vs. non-adjacent words, raw `prog:*` prefix matching,
-      `a <2> b` distance, `!` negation, and a raw syntax error giving 400.
-- [ ] **6.4 Ranking options.** Add `rank=ts_rank|ts_rank_cd` and a normalization flag (for example `0` or `32`,
-      docs §12.3.3). Pass the weights array explicitly, so it shows up in the SQL.
+## M6: User name search ✅
+
+- [x] **6.1 Name vector and GIN index.** `users.search_vector` = `to_tsvector('simple'::regconfig, name)`, a stored
+      generated column (a `tsvector` `customType` in `src/db/types.ts`), with GIN index `users_search_idx`.
+      _Note:_ first built with `english` (`0001`), then switched to `simple` (`0002`). drizzle-kit generated a
+      drop-and-add of the column, which silently dropped the index, so `0002` was hand-edited to
+      `ALTER COLUMN … SET EXPRESSION`. Check generated SQL for this whenever a generated column changes.
+- [x] **6.2 `GET /api/search?q=&limit=&offset=`** over user names: `SearchModule`, helpers in `search/fts.ts`, every
+      word a prefix (`to_tsquery` + `:*`), ranked by `ts_rank`. The tsquery is written once in FROM (a cross join
+      named `query`), as in the docs. Every query is explained in `apps/api/src/search/README.md`.
+      _Note:_ first built with `websearch_to_tsquery` (whole words), then switched to prefixes.
+- [x] **6.3 Search box on `/users`.** Above the users table, debounced, with `?q=` in the URL. Results show how they
+      matched, their rank and similarity, and the parsed tsquery.
+- [x] **6.4 Fuzzy matching (`pg_trgm`).** `0003` enables the extension, `0004` adds the trigram GIN index
+      `users_name_trgm_idx`. Plain words of 3+ characters also match by `strict_word_similarity` ≥ 0.3 (`<<%`,
+      threshold set per transaction), so `emerih` finds Emmerich.
+      _Note:_ at 500 users the planner prefers a Seq Scan; with it disabled, the plan is a `BitmapOr` of both GIN
+      indexes (checked in an e2e test).
+
+## M7: More fields and notes
+
+- [ ] **7.1 More user fields.** Extend `users.search_vector` with weights: name (`simple`, A), email (`simple`, A),
+      bio (`english`, B), using `setweight` and `coalesce`. Change the expression with `SET EXPRESSION` (see the 6.1
+      note). Fuzzy matching stays on the name. Results show which field matched.
+      _Accept:_ e2e tests show a name match outranks a bio match, and that stemming works in the bio
+      (`running` finds `runs`) but not in names.
+- [ ] **7.2 Notes vector and index.** `notes.search_vector`: title (A), tags (B), body (C), `english`, with a GIN
+      index. Work out how to put `tags text[]` into an immutable expression: check whether `array_to_string` is
+      accepted; if not, use an `IMMUTABLE` SQL wrapper function in a `--custom` migration (docs §12.2.2). Document
+      the choice. A second `db:generate` must produce no diff.
+      _Accept:_ inserting or updating a note updates its vector; `EXPLAIN ANALYZE` of a `@@` query shows a Bitmap
+      Index Scan on the GIN index (with `enable_seqscan = off` if the table is too small).
+- [ ] **7.3 Search notes.** Add `scope=users|notes|all` and `userId` to `GET /api/search`. Results come back grouped
+      (`users`, `notes`) with `total.users` and `total.notes`, as in the README. Add a search box to `/notes`, like
+      the one on `/users`.
+      _Accept:_ e2e tests: a title match outranks a body match (the weights work), the scope and `userId` filters.
+
+## M8: Query options
+
+- [ ] **8.1 Syntax modes.** Add `syntax`: `prefix` (today's behaviour, the default), `websearch`, `plain`
+      (`plainto_tsquery`), `phrase` (`phraseto_tsquery`) and `raw` (`to_tsquery` on the user's text), with the
+      function chosen from an allowlist. In raw mode, a tsquery syntax error returns 400 with Postgres's message.
+      _Accept:_ e2e tests cover a phrase vs. non-adjacent words, `a <2> b` distance, `!` negation, and a raw syntax
+      error giving 400.
+- [ ] **8.2 Ranking options.** Add `rank=ts_rank|ts_rank_cd` and a normalization flag (for example `0` or `32`, docs
+      §12.3.3). Pass the weights array explicitly, so it shows up in the SQL.
       _Accept:_ e2e tests show that ordering can differ between the two functions on a crafted fixture.
-- [ ] **6.5 Headlines.** Return a `headline` per result from `ts_headline` with `StartSel=<mark>`, `StopSel=</mark>`
-      and `MaxFragments=2`, computed only on the returned page (an outer query over the ranked, limited subquery).
-      _Accept:_ an e2e test asserts the matched word sits inside `<mark>`. The SQL shows `ts_headline` outside the
+- [ ] **8.3 Headlines.** Return a `headline` per result from `ts_headline` (`StartSel=<mark>`, `StopSel=</mark>`,
+      `MaxFragments=2`), computed only on the returned page, in an outer query over the ranked, limited subquery.
+      Most useful for bios and note bodies, so after M7.
+      _Accept:_ an e2e test asserts the matched word sits inside `<mark>`; the SQL shows `ts_headline` outside the
       ranking subquery.
-- [ ] **6.6 Explain.** With `explain=true`, also run `EXPLAIN (ANALYZE, FORMAT TEXT)` on the search query and return
+- [ ] **8.4 Explain.** With `explain=true`, also run `EXPLAIN (ANALYZE, FORMAT TEXT)` on the search query and return
       it as `debug.plan`.
-- [ ] **6.7 Search README.** Finish `apps/api/src/search/README.md`: every query, what each piece does, and links to
-      the docs sections. Add a "Demo queries" section to the main README with about 6 queries, one per feature, that
-      work on the seed data.
 
-## M7: Analyzer and words API
+## M9: Search and learning UI
 
-- [ ] **7.1 Analyze endpoint.** Extend the M0 `GET /api/analyze?text=&q=&config=english|simple` so it also returns
-      the `ts_debug` rows for `text` (token, alias, dictionaries, lexemes), and the `tsquery` and `querytree` for `q`
-      under each syntax mode. The config comes from an allowlist.
+- [ ] **9.1 Search page (`/search`).** One page for everything: a debounced query box, syntax, scope and rank
+      selectors, and an optional user filter, all in URL search params. A small cheat-sheet shows the syntax for the
+      chosen mode. Add "Search" to the nav.
+- [ ] **9.2 Results.** Grouped by users and notes, each with its match type, rank, safely rendered `<mark>`
+      headlines, and a link to the user. Paginated.
+- [ ] **9.3 Debug panel.** A collapsible panel with the parsed `tsquery`, the SQL (monospace, readable), `tookMs`,
+      and a "Show plan" toggle for `debug.plan`. This is what makes it a showcase, so make it look good.
+- [ ] **9.4 Analyzer.** Extend `GET /api/analyze?text=&q=&config=english|simple` with the `ts_debug` rows for `text`
+      (token, alias, dictionaries, lexemes), and the `tsquery` and `querytree` for `q` under each syntax mode. Add an
+      `/analyze` page: text area, config selector, the `ts_debug` table (stop words marked) and the `tsvector`, and
+      the query under each mode side by side. It replaces the playground card on the home page.
       _Accept:_ e2e tests for a stop word, a stemmed word and each syntax mode.
-- [ ] **7.2 Words endpoint.** `GET /api/words?limit=50&weights=ABCD` returns the top lexemes from
-      `ts_stat('SELECT search_vector FROM notes')` with `ndoc` and `nentry`.
+- [ ] **9.5 Words.** `GET /api/words?limit=50` returns the top lexemes from `ts_stat` with `ndoc` and `nentry`, and a
+      `/words` page lists them; clicking a word opens a search for it.
+- [ ] **9.6 Demo queries.** About 6 example queries, one per feature, that work on the seed data: clickable on the
+      empty search page, and listed in a "Demo queries" section of the main README.
 
-## M8: Search and learning UI
+## M10: Polish and extras (optional, ask the user before starting)
 
-- [ ] **8.1 Search page (`/search`).** Show a query box (debounced), syntax, scope and rank selectors, and an
-      optional user filter. All state lives in URL search params. A small cheat-sheet shows the syntax for the chosen
-      mode. Add "Search" to the nav.
-- [ ] **8.2 Results.** Show results grouped by users and notes, each with its rank, safely rendered `<mark>`
-      headlines, and a link to the user. Paginate with offset.
-- [ ] **8.3 Debug panel.** Add a collapsible panel showing the parsed `tsquery`, the SQL (monospace and readable),
-      `tookMs`, and a "Show plan" toggle for the `EXPLAIN ANALYZE` output. This is what makes it a showcase, so make it
-      look good.
-- [ ] **8.4 Analyzer page (`/analyze`).** Add a text area and a config selector. Show the `ts_debug` table (with
-      stop words visibly marked) and the resulting `tsvector`. A query input shows its `tsquery` under each syntax mode
-      side by side. This replaces the playground card on the home page.
-- [ ] **8.5 Words page (`/words`).** Show the top lexemes as a table, or a simple bar list, with `ndoc` and `nentry`.
-      Clicking a word opens a search for it.
-- [ ] **8.6 Demo queries.** Add clickable example queries on the empty search page (the same ones as in the README).
-
-## M9: Polish and extras (optional, ask the user before starting)
-
-- [ ] **9.1 Config comparison.** Add a toggle that searches with the `simple` configuration, computed on the fly
-      (no index), next to the indexed `english` search. This shows the effect of stemming and stop words, and the
-      seq-scan cost.
-- [ ] **9.2 Custom configuration.** Add a migration that creates a custom text search configuration (for example
-      with a synonym or thesaurus dictionary, docs §12.6). This needs a dictionary file mounted into the db container.
-- [ ] **9.3 Faceting by tags.** Show tag counts for the current result set, and filter by clicking a tag.
-- [ ] **9.4 Playwright e2e.** Add a `e2e` compose service that runs Playwright against web and api with seeded data,
-      covering: create a user, add a note, find it via search.
-- [ ] **9.5 Production compose profile.** Add multi-stage Dockerfiles, a static web build served by nginx, and a
+- [ ] **10.1 Config comparison.** A toggle that searches prose with `simple`, computed on the fly (no index), next to
+      the indexed `english` search, to show stemming, stop words and the seq-scan cost.
+- [ ] **10.2 Custom configuration.** A migration that creates a custom text search configuration (for example with
+      a synonym or thesaurus dictionary, docs §12.6). Needs a dictionary file mounted into the db container.
+- [ ] **10.3 Faceting by tags.** Tag counts for the current result set, and filtering by clicking a tag.
+- [ ] **10.4 Playwright e2e.** An `e2e` compose service that runs Playwright against web and api with seeded data:
+      create a user, add a note, find it via search.
+- [ ] **10.5 Production compose profile.** Multi-stage Dockerfiles, a static web build served by nginx, and
       `docker compose --profile prod up`.
