@@ -40,7 +40,9 @@ If a check fails and you can't fix it, stop and report what failed, with the out
    is missing, add it to `mise.toml` and tell the user.
    mise needs to be **2026.12.5 or newer**: 2026.11.7 couldn't verify pnpm's signature (sigstore) and failed.
    Run host commands as `mise exec -- pnpm …`, but only read-only ones (lint, typecheck, test) or ones the user
-   asked for: `pnpm install` writes to the user's pnpm store outside the project.
+   asked for: `pnpm install` writes to the user's pnpm store outside the project. Careful: pnpm 12 **installs
+   automatically** before `pnpm exec` / `pnpm run` when the lockfile changed. So after any dependency change, run
+   every pnpm command in the containers until the user has run `mise exec -- pnpm install` themselves.
    Containers keep their own `node_modules` in Docker volumes, so host and container installs never clash.
    Keep the Node and pnpm versions identical in `mise.toml`, `docker/node-dev.Dockerfile` and `packageManager` in
    `package.json`.

@@ -86,11 +86,15 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
 
 ## M3: Seed data
 
-- [ ] **3.1 Seed script.** `pnpm db:seed` truncates the tables and inserts about 50 users and about 2,000 notes with
+- [x] **3.1 Seed script.** `pnpm db:seed` truncates the tables and inserts about 50 users and about 2,000 notes with
       Faker, using a **fixed seed** so the data is deterministic. Write notes around a few clear themes (cooking,
       travel, programming, finance, running) in titles, tags and bodies. That makes the CRUD UI look realistic now and
       gives phase 2 interesting search results. Insert in batches.
       _Accept:_ it runs in under about 10 s and is safe to re-run. The README documents the command.
+      _Note:_ Scaled up for pagination testing: the default is 500 users and about 30,000 notes (~2 s). `SEED_USERS` and
+      `SEED` env vars set the size and seed. The generator (`src/db/seed/dataset.ts`) is a pure function with unit
+      tests, and the runner (`run.ts`) is compiled with `tsconfig.scripts.json` into `dist-scripts/` (no TS runner
+      dependency). It runs `ANALYZE` after loading.
 
 ## M4: Web foundation
 
