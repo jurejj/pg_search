@@ -1,0 +1,72 @@
+name: pg-search
+
+x-node: &node
+  build:
+    context: .
+    dockerfile: docker/node-dev.Dockerfile
+  image: pg-search-node-dev:24.23.0
+  working_dir: /app
+  env_file: .env
+  volumes:
+    - .:/app
+    # Linux node_modules live in volumes so they never clash with the host's
+    # (macOS) node_modules installed via mise + pnpm.
+    - nm-root:/app/node_modules
+    - nm-api:/app/apps/api/node_modules
+    - nm-web:/app/apps/web/node_modules
+    - nm-shared:/app/packages/shared/node_modules
+    - pnpm-store:/root/.local/share/pnpm/store
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-pgsearch}
+    ports:
+      - '${DB_PORT:-5432}:5432'
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/docker
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-off: install dependencies and build the shared package, then exit.
+  deps:
+    <<: *node
+    command: sh -c "pnpm install --frozen-lockfile && pnpm --filter @pg-search/shared build"
+
+  api:
+    <<: *node
+    # Rebuilds packages/shared on change, and restarts Nest on change.
+    command: pnpm --parallel --filter @pg-search/shared --filter @pg-search/api dev
+    ports:
+      - '${API_PORT:-3000}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+      deps:
+        condition: service_completed_successfully
+
+  web:
+    <<: *node
+    command: pnpm --filter @pg-search/web dev
+    ports:
+      - '5173:5173'
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+
+volumes:
+  pgdata:
+  pnpm-store:
+  nm-root:
+  nm-api:
+  nm-web:
+  nm-shared:

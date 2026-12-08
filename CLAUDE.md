@@ -31,20 +31,25 @@ If a check fails and you can't fix it, stop and report what failed, with the out
 
 ## Golden rules
 
-1. **Everything runs in Docker Compose.** Don't assume Node or pnpm on the host. Run every command as
-   `docker compose exec <service> …`, or `docker compose run --rm <service> …` when the service isn't running.
-   Add dependencies the same way (`docker compose exec api pnpm add <pkg>`) so the lockfile stays consistent.
+1. **Services run in Docker Compose. Host tooling comes only from mise.** db, api and web always run via
+   `docker compose`. On the host, Node and pnpm come only from the project's `mise.toml`, and are run as
+   `mise exec -- pnpm …` (or plain `pnpm` in a shell where mise is activated). **Never install anything globally**:
+   no `brew install`, `npm i -g`, `corepack enable` or curl-pipe installers. If a tool is missing, add it to
+   `mise.toml` and tell the user. Host and containers each have their own `node_modules` (containers keep theirs in
+   Docker volumes), so platform binaries never clash. After changing dependencies, run `mise exec -- pnpm install` on
+   the host, then `docker compose run --rm deps` (or `docker compose up`) to refresh the containers.
+   Keep the Node and pnpm versions identical in `mise.toml`, `docker/node-dev.Dockerfile` and `packageManager` in
+   `package.json`.
 2. **Core Postgres only.** The point of the project is to show what built-in full-text search can do. Don't add
    Postgres extensions (`pg_trgm`, `unaccent`, ParadeDB, pgvector, …) or external search engines. Drizzle is the
    only ORM. Don't add another ORM or query builder. If a feature seems to need one, stop and ask the user.
 3. **Search SQL lives only in `apps/api/src/search/` (and `analyze/`).** Code elsewhere never calls `to_tsquery`,
    `ts_rank` and the like. Every query in that folder is documented in `apps/api/src/search/README.md`, with a link
    to the relevant page of https://www.postgresql.org/docs/current/textsearch.html.
-4. **Never interpolate user input into SQL.** Use the Drizzle query builder, or Drizzle's `sql\`…${value}…\``
-   template, which binds values as parameters. Never pass request data to `sql.raw()` or `sql.identifier()`. Values
-   that can't be parameters, such as the text search configuration, the tsquery function, the rank function or the
-   `ORDER BY` column, are picked from a hard-coded allowlist and only then turned into SQL. Configurations are cast
-   explicitly (`${config}::regconfig`).
+4. **Never interpolate user input into SQL.** Use the Drizzle query builder, or Drizzle's `sql\`…${value}…\``template, which binds values as parameters. Never pass request data to`sql.raw()`or`sql.identifier()`. Values
+that can't be parameters, such as the text search configuration, the tsquery function, the rank function or the
+`ORDER BY` column, are picked from a hard-coded allowlist and only then turned into SQL. Configurations are cast
+explicitly (`${config}::regconfig`).
 5. **Check the SQL against the docs and in `psql`.** Before writing a search query, read the relevant section of the
    Postgres docs for the pinned major version, and run the query in `psql`. For anything that should use the GIN
    index, confirm it with `EXPLAIN ANALYZE`, and put that output in the PR or commit description.
@@ -66,21 +71,22 @@ If a check fails and you can't fix it, stop and report what failed, with the out
 ## Stack and conventions
 
 ### General
+
 - TypeScript `strict: true` everywhere. No `any` without a comment explaining why.
 - pnpm workspaces: `apps/api`, `apps/web`, `packages/shared`. Node LTS image, the same version for every service.
 - ESLint and Prettier with a shared root config. Run Prettier before committing.
 - Env vars are documented in `.env.example`. The API validates them with Zod at startup and fails fast.
 
 ### Backend (`apps/api`, NestJS)
+
 - One Nest module per feature: `users`, `notes`, `search`, `analyze`, `health`, plus a global `db` module.
 - The `db` module provides a Drizzle instance (`drizzle-orm/node-postgres` over a `pg` `Pool`) under a `DRIZZLE`
   injection token. The schema lives in `src/db/schema.ts`, and row types come from it (`typeof users.$inferSelect`).
   Don't hand-write row types.
-- CRUD (users, notes) uses the Drizzle query builder. Full-text search uses the query builder plus `sql\`\``
-  fragments for `@@`, `to_tsquery` and friends, `ts_rank` and `ts_headline`. Keep those fragments as small, named
-  helpers in `search/fts.ts`, so the SQL reads like the Postgres docs.
+- CRUD (users, notes) uses the Drizzle query builder. Full-text search uses the query builder plus `sql\`\``fragments for`@@`, `to_tsquery`and friends,`ts_rank`and`ts_headline`. Keep those fragments as small, named
+helpers in `search/fts.ts`, so the SQL reads like the Postgres docs.
 - `tsvector` is a Drizzle `customType`. The `search_vector` columns are declared with `.generatedAlwaysAs(sql\`…\`)`,
-  and the GIN indexes with `index(...).using('gin', …)` in the schema, so drizzle-kit keeps them in its snapshot.
+and the GIN indexes with `index(...).using('gin', …)` in the schema, so drizzle-kit keeps them in its snapshot.
 - Migrations: `drizzle-kit generate` writes them to `src/db/migrations/`. `pnpm db:migrate` applies them with
   `migrate()` from `drizzle-orm/node-postgres/migrator`, a small script that also runs in the e2e setup.
 - For `debug.sql`, use the query's `.toSQL()` (SQL text plus params) and time the execution around it.
@@ -96,6 +102,7 @@ If a check fails and you can't fix it, stop and report what failed, with the out
   using a separate database (`pgsearch_test`) that is migrated before the suite and truncated between tests.
 
 ### Frontend (`apps/web`, React)
+
 - Vite, React, TanStack Router (file-based routes in `src/routes`, generated route tree).
 - TanStack Query for all server state, with query keys from a single `queryKeys` factory. Mutations invalidate the
   relevant keys.

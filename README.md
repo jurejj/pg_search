@@ -4,7 +4,7 @@ A small web app that shows what **plain PostgreSQL full-text search** can do. It
 engines, only the features described in the
 [Postgres text search docs](https://www.postgresql.org/docs/current/textsearch.html).
 
-You create **users**, attach **notes** to them, and search across both. The app also shows *how* Postgres handled
+You create **users**, attach **notes** to them, and search across both. The app also shows _how_ Postgres handled
 the search: the `tsquery` your input became, the rank of each hit, highlighted fragments, the SQL that ran, and its
 query plan.
 
@@ -14,18 +14,18 @@ query plan.
 
 ## What it demonstrates
 
-| Postgres feature                                         | Where you see it in the app                              |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| `tsvector` / `to_tsvector`, stored generated columns      | Every user and note has a `search_vector` column         |
-| Field weights with `setweight` (A/B/C/D)                 | A title match outranks a body match                      |
-| GIN index on `tsvector`                                  | "Show plan" (`EXPLAIN ANALYZE`) shows a Bitmap Index Scan |
-| `websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery`, `to_tsquery` | Search **syntax** selector                       |
-| Operators `&`, `\|`, `!`, `<->`, `<N>`, prefix `:*`      | Raw `to_tsquery` mode, plus example queries               |
-| `ts_rank` and `ts_rank_cd`, with normalization flags      | **Rank** selector, score shown on every result            |
-| `ts_headline`                                            | Highlighted fragments with `<mark>`                       |
-| Text search configurations (`english`, `simple`)          | **Analyzer** page shows stemming and stop words           |
-| `ts_debug`, `ts_lexize`, `querytree`                     | **Analyzer** page: how text and queries are parsed        |
-| `ts_stat`                                                | **Words** page: most frequent lexemes in the corpus       |
+| Postgres feature                                                            | Where you see it in the app                               |
+| --------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `tsvector` / `to_tsvector`, stored generated columns                        | Every user and note has a `search_vector` column          |
+| Field weights with `setweight` (A/B/C/D)                                    | A title match outranks a body match                       |
+| GIN index on `tsvector`                                                     | "Show plan" (`EXPLAIN ANALYZE`) shows a Bitmap Index Scan |
+| `websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery`, `to_tsquery` | Search **syntax** selector                                |
+| Operators `&`, `\|`, `!`, `<->`, `<N>`, prefix `:*`                         | Raw `to_tsquery` mode, plus example queries               |
+| `ts_rank` and `ts_rank_cd`, with normalization flags                        | **Rank** selector, score shown on every result            |
+| `ts_headline`                                                               | Highlighted fragments with `<mark>`                       |
+| Text search configurations (`english`, `simple`)                            | **Analyzer** page shows stemming and stop words           |
+| `ts_debug`, `ts_lexize`, `querytree`                                        | **Analyzer** page: how text and queries are parsed        |
+| `ts_stat`                                                                   | **Words** page: most frequent lexemes in the corpus       |
 
 ## Features
 
@@ -47,15 +47,15 @@ query plan.
 
 Deliberately small:
 
-| Layer      | Choice                                                                      |
-| ---------- | --------------------------------------------------------------------------- |
-| Database   | Official `postgres` image (18.x, pinned). Core features only, no extensions |
+| Layer      | Choice                                                                            |
+| ---------- | --------------------------------------------------------------------------------- |
+| Database   | Official `postgres:18.7-alpine` image. Core features only, no extensions          |
 | Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations |
-| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table |
-| Styling    | Tailwind CSS                                                                |
-| Validation | Zod schemas in a shared package, used by both API and web                   |
-| Tooling    | pnpm workspaces, Docker Compose for everything                              |
-| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)   |
+| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table      |
+| Styling    | Tailwind CSS                                                                      |
+| Validation | Zod schemas in a shared package, used by both API and web                         |
+| Tooling    | Node 24.23 + pnpm 12.26 via mise on the host; Docker Compose runs all services    |
+| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)         |
 
 ## Architecture
 
@@ -70,8 +70,8 @@ Deliberately small:
 - The API owns the schema. It is defined in Drizzle (`apps/api/src/db/schema.ts`), including the generated
   `tsvector` columns and GIN indexes. drizzle-kit generates SQL migrations from it, and `pnpm db:migrate` applies
   them.
-- CRUD goes through the Drizzle query builder. Full-text search uses Drizzle plus small `sql\`\`` fragments for the
-  Postgres FTS functions, so the SQL stays close to the Postgres docs. `.toSQL()` feeds the debug panel.
+- CRUD goes through the Drizzle query builder. Full-text search uses Drizzle plus small `sql\`\``fragments for the
+Postgres FTS functions, so the SQL stays close to the Postgres docs.`.toSQL()` feeds the debug panel.
 - All search SQL lives in one module (`apps/api/src/search`), so the showcase queries are easy to find and read.
 
 ### Data model
@@ -89,8 +89,7 @@ updated_at     timestamptz               created_at     timestamptz
                                          updated_at     timestamptz
 ```
 
-In SQL terms (in the code this is `.generatedAlwaysAs(sql\`…\`)` and `index().using('gin', …)` in
-`schema.ts`):
+In SQL terms (in the code this is `.generatedAlwaysAs(sql\`…\`)`and`index().using('gin', …)`in`schema.ts`):
 
 ```sql
 -- users: name matters most, then bio. Email uses 'simple' (no stemming).
@@ -117,21 +116,21 @@ function or a trigger, and document the choice (see roadmap task 3.1).
 
 ### API
 
-| Method | Path                     | Purpose                                                  |
-| ------ | ------------------------ | -------------------------------------------------------- |
-| GET    | `/api/health`            | Liveness check and Postgres version                      |
-| GET    | `/api/users`             | List users (paginated)                                   |
-| POST   | `/api/users`             | Create a user                                            |
-| GET    | `/api/users/:id`         | Get one user, with their notes                           |
-| PATCH  | `/api/users/:id`         | Update a user                                            |
-| DELETE | `/api/users/:id`         | Delete a user and their notes                            |
-| GET    | `/api/notes?userId=`     | List notes, optionally for one user                      |
-| POST   | `/api/notes`             | Create a note                                            |
-| PATCH  | `/api/notes/:id`         | Update a note                                            |
-| DELETE | `/api/notes/:id`         | Delete a note                                            |
-| GET    | `/api/search`            | Full-text search (see below)                             |
-| GET    | `/api/analyze`           | `ts_debug` of a text, and the `tsquery` for a query       |
-| GET    | `/api/words`             | Top lexemes via `ts_stat`                                |
+| Method | Path                 | Purpose                                             |
+| ------ | -------------------- | --------------------------------------------------- |
+| GET    | `/api/health`        | Liveness check and Postgres version                 |
+| GET    | `/api/users`         | List users (paginated)                              |
+| POST   | `/api/users`         | Create a user                                       |
+| GET    | `/api/users/:id`     | Get one user, with their notes                      |
+| PATCH  | `/api/users/:id`     | Update a user                                       |
+| DELETE | `/api/users/:id`     | Delete a user and their notes                       |
+| GET    | `/api/notes?userId=` | List notes, optionally for one user                 |
+| POST   | `/api/notes`         | Create a note                                       |
+| PATCH  | `/api/notes/:id`     | Update a note                                       |
+| DELETE | `/api/notes/:id`     | Delete a note                                       |
+| GET    | `/api/search`        | Full-text search (see below)                        |
+| GET    | `/api/analyze`       | `ts_debug` of a text, and the `tsquery` for a query |
+| GET    | `/api/words`         | Top lexemes via `ts_stat`                           |
 
 `GET /api/search?q=coffee -tea&syntax=websearch|plain|phrase|raw&scope=all|users|notes&userId=&rank=ts_rank|ts_rank_cd&explain=false&limit=20&offset=0`
 
@@ -141,7 +140,7 @@ function or a trigger, and document the choice (see roadmap task 3.1).
   "users": [{ "id": "…", "name": "…", "rank": 0.61, "headline": "loves <mark>coffee</mark> …" }],
   "notes": [{ "id": "…", "userId": "…", "title": "…", "rank": 0.83, "headline": "…" }],
   "total": { "users": 3, "notes": 41 },
-  "debug": { "sql": ["SELECT …"], "tookMs": 3.1, "plan": null }
+  "debug": { "sql": ["SELECT …"], "tookMs": 3.1, "plan": null },
 }
 ```
 
@@ -150,13 +149,13 @@ trying it.
 
 ### Frontend routes
 
-| Route              | Page                                                                    |
-| ------------------ | ----------------------------------------------------------------------- |
-| `/`                | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params |
-| `/users`           | User table (TanStack Table) and a "new user" form                       |
-| `/users/$userId`   | User details, their notes, and add, edit and delete note forms          |
-| `/analyze`         | Text and query analyzer (`ts_debug`, `querytree`)                        |
-| `/words`           | Most frequent lexemes (`ts_stat`)                                        |
+| Route            | Page                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/`              | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params |
+| `/users`         | User table (TanStack Table) and a "new user" form                                                          |
+| `/users/$userId` | User details, their notes, and add, edit and delete note forms                                             |
+| `/analyze`       | Text and query analyzer (`ts_debug`, `querytree`)                                                          |
+| `/words`         | Most frequent lexemes (`ts_stat`)                                                                          |
 
 ## Project layout
 
@@ -190,7 +189,17 @@ trying it.
 
 ## Getting started
 
-The only requirements are **Docker** and **Docker Compose v2**. You don't need Node or pnpm on the host.
+Requirements: **Docker** (with Compose v2) and **[mise](https://mise.jdx.dev)**. mise installs the project's Node
+and pnpm versions (`mise.toml`) for this folder only, with no global installs. The host install is only for your
+editor, lint and typecheck. The app itself runs in containers, which keep their own `node_modules`.
+
+```bash
+mise trust && mise install
+```
+
+```bash
+mise exec -- pnpm install
+```
 
 ```bash
 cp .env.example .env
@@ -210,10 +219,10 @@ docker compose exec api pnpm db:seed
 
 Then open http://localhost:5173.
 
-| Service | URL / port                |
-| ------- | ------------------------- |
-| web     | http://localhost:5173     |
-| api     | http://localhost:3000/api |
+| Service | URL / port                             |
+| ------- | -------------------------------------- |
+| web     | http://localhost:5173                  |
+| api     | http://localhost:3000/api              |
 | db      | localhost:5432 (credentials in `.env`) |
 
 ### Common commands
