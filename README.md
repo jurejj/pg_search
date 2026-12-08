@@ -48,15 +48,15 @@ query plan.
 
 Deliberately small:
 
-| Layer      | Choice                                                                            |
-| ---------- | --------------------------------------------------------------------------------- |
-| Database   | Official `postgres:18.7-alpine` image. Core features only, no extensions          |
-| Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations |
-| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table      |
-| Styling    | Tailwind CSS                                                                      |
-| Validation | Zod schemas in a shared package, used by both API and web                         |
-| Tooling    | Node 24.23 + pnpm 12.26 via mise on the host; Docker Compose runs all services    |
-| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)         |
+| Layer      | Choice                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| Database   | Official `postgres:18.7-alpine` image. Core features only, no extensions                  |
+| Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations         |
+| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table              |
+| Styling    | Tailwind CSS                                                                              |
+| Validation | Zod schemas in a shared package, used by both API and web                                 |
+| Tooling    | Docker Compose runs everything; optional host Node 24.23 + pnpm 12.26 via mise (verified) |
+| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)                 |
 
 ## Architecture
 
@@ -192,9 +192,13 @@ trying it.
 
 ## Getting started
 
-Requirements: **Docker** (with Compose v2) and **[mise](https://mise.jdx.dev)**. mise installs the project's Node
-and pnpm versions (`mise.toml`) for this folder only, with no global installs. The host install is only for your
-editor, lint and typecheck. The app itself runs in containers, which keep their own `node_modules`.
+Requirements: **Docker** (with Compose v2). Everything runs in containers, including pnpm commands.
+
+Optional: **[mise](https://mise.jdx.dev) 2026.12.5 or newer** installs the project's Node and pnpm (`mise.toml`)
+on the host for editor support, with pnpm's signature verified. Older mise (2026.11.7) failed that verification.
+Don't bypass it; use the containers instead.
+
+Optional host setup:
 
 ```bash
 mise trust && mise install
@@ -203,6 +207,8 @@ mise trust && mise install
 ```bash
 mise exec -- pnpm install
 ```
+
+To run the app:
 
 ```bash
 cp .env.example .env

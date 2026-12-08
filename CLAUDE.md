@@ -32,13 +32,16 @@ If a check fails and you can't fix it, stop and report what failed, with the out
 
 ## Golden rules
 
-1. **Services run in Docker Compose. Host tooling comes only from mise.** db, api and web always run via
-   `docker compose`. On the host, Node and pnpm come only from the project's `mise.toml`, and are run as
-   `mise exec -- pnpm …` (or plain `pnpm` in a shell where mise is activated). **Never install anything globally**:
-   no `brew install`, `npm i -g`, `corepack enable` or curl-pipe installers. If a tool is missing, add it to
-   `mise.toml` and tell the user. Host and containers each have their own `node_modules` (containers keep theirs in
-   Docker volumes), so platform binaries never clash. After changing dependencies, run `mise exec -- pnpm install` on
-   the host, then `docker compose run --rm deps` (or `docker compose up`) to refresh the containers.
+1. **Services run in Docker Compose. Host tooling comes only from mise, verified.** db, api and web always run via
+   `docker compose`, and so do pnpm commands (`docker compose exec api pnpm …`). On the host, tools come only from
+   the project's `mise.toml` (Node, pnpm), installed by the user with their own `mise install`. **Never change the
+   user's machine**: no `brew`, `npm i -g`, `corepack`, `mise install`, `mise trust` or curl-pipe installers, no
+   writes outside the project folder, and never skip or work around signature or checksum verification. If a tool
+   is missing, add it to `mise.toml` and tell the user.
+   mise needs to be **2026.12.5 or newer**: 2026.11.7 couldn't verify pnpm's signature (sigstore) and failed.
+   Run host commands as `mise exec -- pnpm …`, but only read-only ones (lint, typecheck, test) or ones the user
+   asked for: `pnpm install` writes to the user's pnpm store outside the project.
+   Containers keep their own `node_modules` in Docker volumes, so host and container installs never clash.
    Keep the Node and pnpm versions identical in `mise.toml`, `docker/node-dev.Dockerfile` and `packageManager` in
    `package.json`.
 2. **Core Postgres only.** The point of the project is to show what built-in full-text search can do. Don't add
@@ -88,19 +91,29 @@ explicitly (`${config}::regconfig`).
 helpers in `search/fts.ts`, so the SQL reads like the Postgres docs.
 - `tsvector` is a Drizzle `customType`. The `search_vector` columns are declared with `.generatedAlwaysAs(sql\`…\`)`,
 and the GIN indexes with `index(...).using('gin', …)` in the schema, so drizzle-kit keeps them in its snapshot.
-- Migrations: `drizzle-kit generate` writes them to `src/db/migrations/`. `pnpm db:migrate` applies them with
-  `migrate()` from `drizzle-orm/node-postgres/migrator`, a small script that also runs in the e2e setup.
+- Migrations: `pnpm db:generate` (`drizzle-kit generate`) writes them to `src/db/migrations/`, and `pnpm db:migrate`
+  (`drizzle-kit migrate`) applies them. The e2e global setup applies the same folder to the test database with
+  `migrate()` from `drizzle-orm/node-postgres/migrator`.
 - For `debug.sql`, use the query's `.toSQL()` (SQL text plus params) and time the execution around it.
 - Every route is under the `/api` global prefix.
-- Validate input with a `ZodValidationPipe` and the schemas from `packages/shared`.
-- Errors: throw Nest HTTP exceptions (`NotFoundException` and so on). Map a unique violation to `409 Conflict`.
+- Validate input per parameter with `new ZodValidationPipe(schema)` (on `@Body`, `@Query` or `@Param`), using the
+  schemas from `packages/shared`.
+- Throw Nest HTTP exceptions (`NotFoundException` and so on) for expected failures.
 - `GET /api/search` returns `query.tsquery`, `debug.sql`, `debug.tookMs` and, when `explain=true`, `debug.plan`.
   These are part of the showcase, not just debug output.
 - Run `ts_headline` only on the page of results you return (in an outer query over the ranked, limited subquery).
   It is slow and can't use the index.
 - A `tsquery` syntax error in `raw` mode returns 400 with Postgres's message, not 500.
-- Tests use Jest. Unit tests sit next to the code (`*.spec.ts`). E2E tests in `test/` run against the compose DB,
-  using a separate database (`pgsearch_test`) that is migrated before the suite and truncated between tests.
+- Tests use Jest with `@swc/jest`, which keeps decorator metadata. NestJS 12 ships as ESM only, so the test scripts
+  run Jest with `--experimental-vm-modules`. Always use `pnpm test` / `pnpm test:e2e`, never bare `jest`.
+- Unit tests sit next to the code (`*.spec.ts`). E2E tests live in `test/*.e2e-spec.ts` and run against a separate
+  database, `pgsearch_test`, on the compose DB server. `test/global-setup.ts` creates and migrates it.
+  `test/app.ts` has `createTestApp()`, which boots `AppModule` with the same `configureApp()` as `main.ts`, and
+  `resetDatabase(app)`, which truncates all tables (call it in `beforeEach`). It refuses to run on any other
+  database.
+- Errors: `AllExceptionsFilter` (registered in `configureApp`) returns `{ statusCode, message, details? }` for every
+  error. It also maps Postgres `23505` (unique violation) to 409 and `23503` (foreign key violation) to 404, so
+  services don't need to catch those.
 
 ### Frontend (`apps/web`, React)
 

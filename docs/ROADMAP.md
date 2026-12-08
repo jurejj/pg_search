@@ -47,15 +47,22 @@ Reference for everything search-related: https://www.postgresql.org/docs/current
 
 ## M1: API foundation
 
-- [ ] **1.1 NestJS bootstrap.** Set up the Nest app with an `/api` prefix, Zod-validated config, a global
+- [x] **1.1 NestJS bootstrap.** Set up the Nest app with an `/api` prefix, Zod-validated config, a global
       `ZodValidationPipe`, and an exception filter that returns `{ statusCode, message, details? }`.
       _Accept:_ lint, typecheck and test scripts (Jest) exist and pass.
-- [ ] **1.2 Drizzle setup.** Install `drizzle-kit`. Add `drizzle.config.ts` (dialect `postgresql`, schema
+      _Note:_ The `ZodValidationPipe` is applied per parameter, not globally, because each route has its own schema.
+      `AllExceptionsFilter` also maps Postgres unique and foreign key violations to 409 and 404. Shared app setup is
+      in `configureApp()` (`src/app.setup.ts`). NestJS 12 is ESM-only, so Jest runs on `@swc/jest` with
+      `--experimental-vm-modules`.
+- [x] **1.2 Drizzle setup.** Install `drizzle-kit`. Add `drizzle.config.ts` (dialect `postgresql`, schema
       `src/db/schema.ts`, out `src/db/migrations`), and the scripts `db:generate` and `db:migrate` (the latter uses
       `migrate()` from `drizzle-orm/node-postgres/migrator`). The existing `DbModule` gets the schema passed in, so
       relational queries work.
       _Accept:_ `db:migrate` runs on an empty DB, and a second run does nothing.
-- [ ] **1.3 Health endpoint and e2e harness.** `GET /api/health` returns
+      _Note:_ `db:migrate` is `drizzle-kit migrate`. The e2e setup uses `migrate()` programmatically. The schema is
+      empty until 2.2. pnpm 12 blocks install scripts, so `pnpm-workspace.yaml` `allowBuilds` approves exactly
+      `esbuild`, `@swc/core` and `@parcel/watcher`.
+- [x] **1.3 Health endpoint and e2e harness.** `GET /api/health` returns
       `{ status: "ok", db: { connected, version, database, serverTime } }` (shape in `packages/shared`).
       _Accept:_ an e2e test covers it. Set up the e2e harness here: a `pgsearch_test` database, migrations run before
       the suite, tables truncated between tests.
