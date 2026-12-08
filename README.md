@@ -139,6 +139,7 @@ function or a trigger, and document the choice (see roadmap task 7.2).
 | PATCH  | `/api/notes/:id`     | Update a note                                       |
 | DELETE | `/api/notes/:id`     | Delete a note                                       |
 | GET    | `/api/search`        | Full-text search (see below)                        |
+| GET    | `/api/search/notes`  | Notes whose author's name matches (see below)       |
 | GET    | `/api/analyze`       | `ts_debug` of a text, and the `tsquery` for a query |
 | GET    | `/api/words`         | Top lexemes via `ts_stat`                           |
 
@@ -159,7 +160,9 @@ function or a trigger, and document the choice (see roadmap task 7.2).
 > match fuzzily (`pg_trgm`, `strict_word_similarity` ≥ 0.3), so `emerih` finds Emmerich; those come after the
 > full-text hits. It returns `query` (with `tsquery` and `fuzzy`), `users` (`id`, `name`, `email`, `match`, `rank`,
 > `similarity`), `total.users`, a `hint` (for a query with no words), and `debug.sql` as `[{ text, params }]` with
-> `debug.tookMs`. The other parameters come in later tasks.
+> `debug.tookMs`. `GET /api/search/notes` takes the same `q`, `limit` and `offset` and finds **notes by their
+> author's name** with exactly the same matching (notes joined to users), returning `notes` (each note with its
+> `user` and the author's `match`, `rank`, `similarity`) and `total.notes`. The other parameters come in later tasks.
 
 In `raw` mode, a `tsquery` syntax error returns `400` with Postgres's error message, so you learn the syntax by
 trying it.
@@ -171,7 +174,7 @@ trying it.
 | `/`              | Home: database info and a small `to_tsvector` playground                                                             |
 | `/users`         | User table (TanStack Table), a "new user" form, and a name search box (`?q=`, uses `/api/search`)                    |
 | `/users/$userId` | User details, their notes, and add, edit and delete note forms                                                       |
-| `/notes`         | All notes (TanStack Table), with links to their users                                                                |
+| `/notes`         | All notes (TanStack Table), with links to their users, and a search by author name (`?q=`, uses `/api/search/notes`) |
 | `/search`        | Search: query box, syntax, scope and rank controls, results, debug panel. State lives in URL search params (phase 2) |
 | `/analyze`       | Text and query analyzer (`ts_debug`, `querytree`) (phase 2)                                                          |
 | `/words`         | Most frequent lexemes (`ts_stat`) (phase 2)                                                                          |

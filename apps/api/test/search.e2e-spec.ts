@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { Pool } from 'pg';
 import request from 'supertest';
-import { searchResponseSchema, type SearchResponse } from '@pg-search/shared';
+import { userSearchResponseSchema, type UserSearchResponse } from '@pg-search/shared';
 import { PG_POOL } from '../src/db/db.module';
 import { createTestApp, resetDatabase } from './app';
 import { fixtures } from './fixtures';
@@ -11,15 +11,15 @@ describe('Search API (users by name)', () => {
   let fx: ReturnType<typeof fixtures>;
   const http = () => request(app.getHttpServer());
 
-  const search = async (params: Record<string, string | number>): Promise<SearchResponse> => {
+  const search = async (params: Record<string, string | number>): Promise<UserSearchResponse> => {
     const res = await http().get('/api/search').query(params).expect(200);
-    return searchResponseSchema.parse(res.body);
+    return userSearchResponseSchema.parse(res.body);
   };
-  const names = (res: SearchResponse) => res.users.map((u) => u.name);
+  const names = (res: UserSearchResponse) => res.users.map((u) => u.name);
   /** Only the full-text hits (plain-word searches also return fuzzy ones, after them). */
-  const fulltext = (res: SearchResponse) =>
+  const fulltext = (res: UserSearchResponse) =>
     res.users.filter((u) => u.match === 'fulltext').map((u) => u.name);
-  const fuzzy = (res: SearchResponse) =>
+  const fuzzy = (res: UserSearchResponse) =>
     res.users.filter((u) => u.match === 'fuzzy').map((u) => u.name);
 
   beforeAll(async () => {

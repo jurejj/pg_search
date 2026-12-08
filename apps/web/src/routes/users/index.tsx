@@ -3,27 +3,26 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { useState } from 'react';
 import type { UserHit, UserListItem } from '@pg-search/shared';
-import { searchQuery } from '../../api/search';
+import { userSearchQuery } from '../../api/search';
 import { useCreateUser, usersListQuery } from '../../api/users';
 import { DataTable } from '../../components/DataTable';
 import { Pagination } from '../../components/Pagination';
 import { SearchInput } from '../../components/SearchInput';
+import {
+  MatchBadge,
+  rankText,
+  SearchSummary,
+  similarityText,
+} from '../../components/search/NameMatch';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
-import { Button, Card, PageHeader, Tag } from '../../components/ui';
+import { Button, Card, PageHeader } from '../../components/ui';
 import { UserForm } from '../../components/users/UserForm';
-import { formatDate, formatNumber, formatRank } from '../../lib/format';
-import { pageParams, toPageSearch, validatePageSearch, type PageSearch } from '../../lib/search';
+import { formatDate, formatNumber } from '../../lib/format';
+import { pageParams, toPageSearch, validateQuerySearch, type QuerySearch } from '../../lib/search';
 
 /** `?q=` is the name search; empty means the plain list. */
-interface UsersSearch extends PageSearch {
-  q?: string;
-}
-
 export const Route = createFileRoute('/users/')({
-  validateSearch: (search: Record<string, unknown>): UsersSearch => {
-    const q = typeof search.q === 'string' ? search.q.trim().slice(0, 500) : '';
-    return { ...validatePageSearch(search), q: q || undefined };
-  },
+  validateSearch: validateQuerySearch,
   component: UsersPage,
 });
 
@@ -59,27 +58,16 @@ const hitColumns = [
   hitColumn.accessor('email', { header: 'Email' }),
   hitColumn.accessor('match', {
     header: 'Match',
-    cell: (info) =>
-      info.getValue() === 'fulltext' ? (
-        <Tag>full text</Tag>
-      ) : (
-        <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-          fuzzy
-        </span>
-      ),
+    cell: (info) => <MatchBadge match={info.getValue()} />,
   }),
   hitColumn.accessor('rank', {
     header: 'Rank',
-    // ts_rank only means something for full-text matches.
-    cell: (info) => (info.row.original.match === 'fulltext' ? formatRank(info.getValue()) : '–'),
+    cell: (info) => rankText(info.row.original),
     meta: { className: 'text-right tabular-nums' },
   }),
   hitColumn.accessor('similarity', {
     header: 'Similarity',
-    cell: (info) => {
-      const value = info.getValue();
-      return value === null ? '–' : value.toFixed(2);
-    },
+    cell: (info) => similarityText(info.row.original),
     meta: { className: 'text-right tabular-nums' },
   }),
 ];
@@ -139,7 +127,7 @@ function UsersPage() {
 }
 
 /** All users, newest first. */
-function UserList({ search }: { search: UsersSearch }) {
+function UserList({ search }: { search: QuerySearch }) {
   const { page, size, limit, offset } = pageParams(search);
   const navigate = useNavigate({ from: Route.fullPath });
   const { data, error, isPending, isFetching, isPlaceholderData, refetch } = useQuery(
@@ -193,11 +181,11 @@ function UserList({ search }: { search: UsersSearch }) {
 }
 
 /** Users whose name matches `q`, best match first (GET /api/search). */
-function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
+function UserSearchResults({ q, search }: { q: string; search: QuerySearch }) {
   const { page, size, limit, offset } = pageParams(search);
   const navigate = useNavigate({ from: Route.fullPath });
   const { data, error, isPending, isFetching, isPlaceholderData, refetch } = useQuery(
-    searchQuery({ q, limit, offset }),
+    userSearchQuery({ q, limit, offset }),
   );
 
   const table = useReactTable({
@@ -217,25 +205,7 @@ function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
 
   return (
     <div>
-      {data.query.tsquery && (
-        <p className="mb-3 text-sm text-slate-500">
-          Postgres searched for{' '}
-          <code className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">
-            {data.query.tsquery}
-          </code>
-          {data.query.fuzzy && (
-            <>
-              {' '}
-              or names similar to{' '}
-              <code className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">
-                {data.query.fuzzy.text}
-              </code>{' '}
-              (similarity ≥ {data.query.fuzzy.threshold})
-            </>
-          )}{' '}
-          in {formatNumber(data.debug.tookMs)} ms
-        </p>
-      )}
+      <SearchSummary query={data.query} tookMs={data.debug.tookMs} target="names" />
       {data.hint ? (
         <EmptyState title={data.hint} />
       ) : data.total.users === 0 ? (

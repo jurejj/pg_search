@@ -4,10 +4,15 @@ Every search query the API runs lives in this folder, and each one is described 
 [`fts.ts`](fts.ts) are named after the Postgres functions they wrap, so the Drizzle code reads like the
 [Postgres text search docs](https://www.postgresql.org/docs/current/textsearch.html).
 
-**Current scope:** users, by **name only**, matching the **beginning of each word** (`jur` finds Jure), with the
-`simple` configuration and `ts_rank`, plus **fuzzy matching** for typos (`emerih` finds Emmerich) with the
-`pg_trgm` extension. Notes, other fields, syntax modes, rank options and headlines come later
-(see `docs/ROADMAP.md`, M7–M8).
+**Current scope:** search **by user name only**, matching the **beginning of each word** (`jur` finds Jure), with
+the `simple` configuration and `ts_rank`, plus **fuzzy matching** for typos (`emerih` finds Emmerich) with the
+`pg_trgm` extension. Two endpoints use exactly the same name matching:
+
+- `GET /api/search`: the users whose name matches.
+- `GET /api/search/notes`: the notes whose **author's** name matches (notes joined to users). Note titles, bodies
+  and tags aren't searched.
+
+Other fields, note content, syntax modes, rank options and headlines come later (see `docs/ROADMAP.md`, M7–M8).
 
 ## The search vector
 
@@ -110,6 +115,68 @@ SELECT count(*)
 FROM users CROSS JOIN to_tsquery($1::regconfig, $2) AS "query"
 WHERE users.search_vector @@ "query" OR $3 <<% users.name
 ```
+
+## `GET /api/search/notes?q=…`
+
+Steps 0–2 are the same as above: `SearchService.prepare()` builds the query and the conditions on `users` once,
+and both searches use them. Only the FROM, the ORDER BY and the result shape differ.
+
+### 3. The page of results
+
+```sql
+SELECT notes.*, users.id, users.name,
+       users.search_vector @@ "query",                    -- how the author's name matched,
+       ts_rank(users.search_vector, "query"),             -- exactly as in the user search
+       strict_word_similarity($1, users.name)
+FROM notes
+     INNER JOIN users ON users.id = notes.user_id         -- each note's author
+     CROSS JOIN to_tsquery($2::regconfig, $3) AS "query"
+WHERE users.search_vector @@ "query" OR $4 <<% users.name -- the same conditions on users
+ORDER BY users.search_vector @@ "query" DESC,             -- author order, as in the user search,
+         ts_rank(users.search_vector, "query") DESC,
+         strict_word_similarity($5, users.name) DESC,
+         users.name, users.id,
+         notes.created_at DESC, notes.id DESC             -- then newest note first
+LIMIT $6 OFFSET $7
+```
+
+- The `WHERE` only looks at `users`, so the authors found are exactly the users `GET /api/search` returns, in the
+  same order (an e2e test checks this). Users without notes drop out in the join.
+- `match`, `rank` and `similarity` on each note describe its **author's** name, so all of one author's notes share
+  them.
+
+### 4. The total
+
+```sql
+SELECT count(*)
+FROM notes INNER JOIN users ON users.id = notes.user_id CROSS JOIN to_tsquery($1::regconfig, $2) AS "query"
+WHERE users.search_vector @@ "query" OR $3 <<% users.name
+```
+
+It counts notes, not authors.
+
+### The plan
+
+Postgres first finds the matching users, then each one's notes through `notes_user_id_idx` (a nested loop). With
+sequential and plain index scans turned off, for `emerih` (2 authors, 147 notes):
+
+```text
+Limit (actual time=0.286..0.288 rows=20.00 loops=1)
+  ->  Sort (Sort Method: top-N heapsort)
+        ->  Nested Loop (actual time=0.092..0.190 rows=147.00 loops=1)
+              ->  Bitmap Heap Scan on users (rows=2.00 loops=1)
+                    Recheck Cond: ((search_vector @@ '''emerih'':*'::tsquery) OR ('emerih'::text <<% name))
+                    ->  BitmapOr
+                          ->  Bitmap Index Scan on users_search_idx (rows=0.00)
+                          ->  Bitmap Index Scan on users_name_trgm_idx (rows=2.00)
+              ->  Bitmap Heap Scan on notes (rows=73.50 loops=2)
+                    Recheck Cond: (user_id = users.id)
+                    ->  Bitmap Index Scan on notes_user_id_idx (rows=73.50 loops=2)
+Execution Time: 0.397 ms
+```
+
+Left to itself with 500 users, the planner checks every user's name (a Seq Scan, as in the user search) and still
+uses `notes_user_id_idx` for the notes: 2.6 ms. `test/search-notes.e2e-spec.ts` checks the indexed plan.
 
 ## Fuzzy matching (pg_trgm)
 

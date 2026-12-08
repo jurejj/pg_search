@@ -164,6 +164,13 @@ milestone they haven't asked for. Decisions so far, which later tasks build on:
       _Note:_ at 500 users the planner prefers a Seq Scan; with it disabled, the plan is a `BitmapOr` of both GIN
       indexes (checked in an e2e test).
 
+- [x] **6.5 Notes by author name.** `GET /api/search/notes?q=` finds notes whose author's name matches, with the
+      same matching as 6.2–6.4: the conditions on `users` are built once (`SearchService.prepare()`) and the note
+      search joins notes to the matching users (`notes.user_id = users.id`). Ordered by author, as in the user search,
+      then newest note first. A search box on `/notes`, like the one on `/users`.
+      _Note:_ titles, bodies and tags aren't searched; that's 7.3. The users response schema is now
+      `userSearchResponseSchema`, next to `noteSearchResponseSchema`.
+
 ## M7: More fields and notes
 
 - [ ] **7.1 More user fields.** Extend `users.search_vector` with weights: name (`simple`, A), email (`simple`, A),
@@ -177,9 +184,9 @@ milestone they haven't asked for. Decisions so far, which later tasks build on:
       the choice. A second `db:generate` must produce no diff.
       _Accept:_ inserting or updating a note updates its vector; `EXPLAIN ANALYZE` of a `@@` query shows a Bitmap
       Index Scan on the GIN index (with `enable_seqscan = off` if the table is too small).
-- [ ] **7.3 Search notes.** Add `scope=users|notes|all` and `userId` to `GET /api/search`. Results come back grouped
-      (`users`, `notes`) with `total.users` and `total.notes`, as in the README. Add a search box to `/notes`, like
-      the one on `/users`.
+- [ ] **7.3 Search note content.** Search note titles, bodies and tags (the 7.2 vector), next to the author-name
+      search from 6.5, with a `userId` filter. Decide with the user how the two combine on `/notes` and in the API
+      (for example a `scope` or `fields` parameter).
       _Accept:_ e2e tests: a title match outranks a body match (the weights work), the scope and `userId` filters.
 
 ## M8: Query options

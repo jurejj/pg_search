@@ -29,3 +29,16 @@ export const toPageSearch = (page: number, size: number): PageSearch => ({
   page: page > 1 ? page : undefined,
   size: size !== DEFAULT_PAGE_SIZE ? size : undefined,
 });
+
+/** Page params plus `?q=`, for pages with a search box. An empty `q` means the plain list. */
+export interface QuerySearch extends PageSearch {
+  q?: string;
+}
+
+/** Max length of `q`, as the API's searchQuerySchema allows. */
+const MAX_QUERY_LENGTH = 500;
+
+export function validateQuerySearch(search: Record<string, unknown>): QuerySearch {
+  const q = typeof search.q === 'string' ? search.q.trim().slice(0, MAX_QUERY_LENGTH) : '';
+  return { ...validatePageSearch(search), q: q || undefined };
+}

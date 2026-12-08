@@ -22,10 +22,14 @@ export const notesListQuery = (params: ListNotesQuery) =>
     placeholderData: keepPreviousData,
   });
 
-/** After any note change: note lists, the author's detail page and user lists (note counts). */
+/**
+ * After any note change: note lists, the author's detail page, user lists (note counts) and
+ * search results (the note search lists notes).
+ */
 function invalidateAfterNoteChange(qc: QueryClient, userId: string) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: queryKeys.notes.lists }),
+    qc.invalidateQueries({ queryKey: queryKeys.search.all }),
     qc.invalidateQueries({ queryKey: queryKeys.users.detail(userId) }),
     qc.invalidateQueries({ queryKey: queryKeys.users.lists }),
   ]);

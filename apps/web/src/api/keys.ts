@@ -17,6 +17,7 @@ export const queryKeys = {
   },
   search: {
     all: ['search'] as const,
-    results: (params: SearchQuery) => ['search', params] as const,
+    users: (params: SearchQuery) => ['search', 'users', params] as const,
+    notes: (params: SearchQuery) => ['search', 'notes', params] as const,
   },
 };
