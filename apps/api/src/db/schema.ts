@@ -37,7 +37,12 @@ export const users = pgTable(
       .generatedAlwaysAs(sql`to_tsvector('simple'::regconfig, name)`),
     ...timestamps,
   },
-  (t) => [index('users_search_idx').using('gin', t.searchVector)],
+  (t) => [
+    index('users_search_idx').using('gin', t.searchVector),
+    // Trigrams of the name, for fuzzy matching (pg_trgm, enabled in migration 0003).
+    // https://www.postgresql.org/docs/current/pgtrgm.html#PGTRGM-INDEX
+    index('users_name_trgm_idx').using('gin', t.name.op('gin_trgm_ops')),
+  ],
 );
 
 export const notes = pgTable(

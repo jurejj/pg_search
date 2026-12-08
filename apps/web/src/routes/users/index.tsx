@@ -9,7 +9,7 @@ import { DataTable } from '../../components/DataTable';
 import { Pagination } from '../../components/Pagination';
 import { SearchInput } from '../../components/SearchInput';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
-import { Button, Card, PageHeader } from '../../components/ui';
+import { Button, Card, PageHeader, Tag } from '../../components/ui';
 import { UserForm } from '../../components/users/UserForm';
 import { formatDate, formatNumber, formatRank } from '../../lib/format';
 import { pageParams, toPageSearch, validatePageSearch, type PageSearch } from '../../lib/search';
@@ -57,9 +57,29 @@ const hitColumn = createColumnHelper<UserHit>();
 const hitColumns = [
   hitColumn.accessor('name', { header: 'Name', cell: (info) => nameLink(info.row.original) }),
   hitColumn.accessor('email', { header: 'Email' }),
+  hitColumn.accessor('match', {
+    header: 'Match',
+    cell: (info) =>
+      info.getValue() === 'fulltext' ? (
+        <Tag>full text</Tag>
+      ) : (
+        <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+          fuzzy
+        </span>
+      ),
+  }),
   hitColumn.accessor('rank', {
     header: 'Rank',
-    cell: (info) => formatRank(info.getValue()),
+    // ts_rank only means something for full-text matches.
+    cell: (info) => (info.row.original.match === 'fulltext' ? formatRank(info.getValue()) : '–'),
+    meta: { className: 'text-right tabular-nums' },
+  }),
+  hitColumn.accessor('similarity', {
+    header: 'Similarity',
+    cell: (info) => {
+      const value = info.getValue();
+      return value === null ? '–' : value.toFixed(2);
+    },
     meta: { className: 'text-right tabular-nums' },
   }),
 ];
@@ -202,7 +222,17 @@ function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
           Postgres searched for{' '}
           <code className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">
             {data.query.tsquery}
-          </code>{' '}
+          </code>
+          {data.query.fuzzy && (
+            <>
+              {' '}
+              or names similar to{' '}
+              <code className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">
+                {data.query.fuzzy.text}
+              </code>{' '}
+              (similarity ≥ {data.query.fuzzy.threshold})
+            </>
+          )}{' '}
           in {formatNumber(data.debug.tookMs)} ms
         </p>
       )}
@@ -210,8 +240,8 @@ function UserSearchResults({ q, search }: { q: string; search: UsersSearch }) {
         <EmptyState title={data.hint} />
       ) : data.total.users === 0 ? (
         <EmptyState title={`No users match “${data.query.q}”`}>
-          Search looks at names only, and matches the beginning of each word: “lov” finds Lovelace,
-          but “lace” doesn't.
+          Search looks at names only. It matches the beginning of each word, or names similar enough
+          to what you typed to be a typo.
         </EmptyState>
       ) : data.users.length === 0 ? (
         <EmptyState title="Nothing on this page">

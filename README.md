@@ -1,8 +1,10 @@
 # Postgres full-text search showcase
 
-A small web app that shows what **plain PostgreSQL full-text search** can do. It uses no extensions and no search
-engines, only the features described in the
-[Postgres text search docs](https://www.postgresql.org/docs/current/textsearch.html).
+A small web app that shows what **plain PostgreSQL full-text search** can do, using the features described in the
+[Postgres text search docs](https://www.postgresql.org/docs/current/textsearch.html). It uses no search engines and
+one extension: [`pg_trgm`](https://www.postgresql.org/docs/current/pgtrgm.html), which ships with Postgres, for
+typo-tolerant ("fuzzy") name matching. Full-text search matches exact words and prefixes only, and the app shows
+which results came from which.
 
 You create **users**, attach **notes** to them, and search across both. The app also shows _how_ Postgres handled
 the search: the `tsquery` your input became, the rank of each hit, highlighted fragments, the SQL that ran, and its
@@ -27,6 +29,7 @@ query plan.
 | Text search configurations (`english`, `simple`)                            | **Analyzer** page shows stemming and stop words           |
 | `ts_debug`, `ts_lexize`, `querytree`                                        | **Analyzer** page: how text and queries are parsed        |
 | `ts_stat`                                                                   | **Words** page: most frequent lexemes in the corpus       |
+| `pg_trgm` (extension): `strict_word_similarity`, `<<%`, trigram GIN index   | User search: typos still match, labeled **fuzzy**         |
 
 ## Features
 
@@ -48,15 +51,15 @@ query plan.
 
 Deliberately small:
 
-| Layer      | Choice                                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Database   | Official `postgres:18.7-alpine` image. Core features only, no extensions                  |
-| Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations         |
-| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table              |
-| Styling    | Tailwind CSS                                                                              |
-| Validation | Zod schemas in a shared package, used by both API and web                                 |
-| Tooling    | Docker Compose runs everything; optional host Node 24.23 + pnpm 12.26 via mise (verified) |
-| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)                 |
+| Layer      | Choice                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| Database   | Official `postgres:18.7-alpine` image. Core features, plus the bundled `pg_trgm` extension |
+| Backend    | NestJS (TypeScript) + Drizzle ORM on `pg` (node-postgres), drizzle-kit migrations          |
+| Frontend   | React + Vite, TanStack Router, TanStack Query, TanStack Form, TanStack Table               |
+| Styling    | Tailwind CSS                                                                               |
+| Validation | Zod schemas in a shared package, used by both API and web                                  |
+| Tooling    | Docker Compose runs everything; optional host Node 24.23 + pnpm 12.26 via mise (verified)  |
+| Tests      | Jest (API unit + e2e against the real DB), Vitest + Testing Library (web)                  |
 
 ## Architecture
 
@@ -151,9 +154,11 @@ function or a trigger, and document the choice (see roadmap task 3.1).
 ```
 
 > **Built so far:** `GET /api/search?q=&limit=&offset=` searches users by name, matching the beginning of each word
-> (`jur` → `to_tsquery('simple', 'jur:*')`; `-word` excludes, `or` is OR), ranked with `ts_rank`. It returns
-> `query`, `users` (`id`, `name`, `email`, `rank`), `total.users`, a `hint` (for a query with no words), and
-> `debug.sql` as `[{ text, params }]` with `debug.tookMs`. The other parameters come in later tasks.
+> (`jur` → `to_tsquery('simple', 'jur:*')`; `-word` excludes, `or` is OR), ranked with `ts_rank`. Plain words also
+> match fuzzily (`pg_trgm`, `strict_word_similarity` ≥ 0.3), so `emerih` finds Emmerich; those come after the
+> full-text hits. It returns `query` (with `tsquery` and `fuzzy`), `users` (`id`, `name`, `email`, `match`, `rank`,
+> `similarity`), `total.users`, a `hint` (for a query with no words), and `debug.sql` as `[{ text, params }]` with
+> `debug.tookMs`. The other parameters come in later tasks.
 
 In `raw` mode, a `tsquery` syntax error returns `400` with Postgres's error message, so you learn the syntax by
 trying it.

@@ -1,8 +1,8 @@
 # Instructions for AI agents
 
 You are working on **Postgres full-text search showcase**: a web app for entering users and notes and searching them
-with **core PostgreSQL full-text search** (`tsvector`, `tsquery`, GIN, `ts_rank`, `ts_headline`). It uses no
-extensions and no search engines. Read [README.md](README.md) for the product, architecture, data
+with **core PostgreSQL full-text search** (`tsvector`, `tsquery`, GIN, `ts_rank`, `ts_headline`), plus one
+extension the user approved, `pg_trgm`, for typo-tolerant name matching. It uses no search engines. Read [README.md](README.md) for the product, architecture, data
 model and API. This file says **how to work** on it.
 
 ## Start of every session
@@ -46,9 +46,12 @@ If a check fails and you can't fix it, stop and report what failed, with the out
    Containers keep their own `node_modules` in Docker volumes, so host and container installs never clash.
    Keep the Node and pnpm versions identical in `mise.toml`, `docker/node-dev.Dockerfile` and `packageManager` in
    `package.json`.
-2. **Core Postgres only.** The point of the project is to show what built-in full-text search can do. Don't add
-   Postgres extensions (`pg_trgm`, `unaccent`, ParadeDB, pgvector, …) or external search engines. Drizzle is the
-   only ORM. Don't add another ORM or query builder. If a feature seems to need one, stop and ask the user.
+2. **Core Postgres, plus `pg_trgm` only.** The point of the project is to show what built-in full-text search can
+   do. The one exception is `pg_trgm` (ships with Postgres), which the user approved for fuzzy matching, because
+   full-text search can't match typos. Keep it visibly separate from full-text search, and label its results as
+   fuzzy. Don't add other Postgres extensions (`unaccent`, `fuzzystrmatch`, ParadeDB, pgvector, …) or external
+   search engines. Drizzle is the only ORM. Don't add another ORM or query builder. If a feature seems to need one,
+   stop and ask the user.
 3. **Search SQL lives only in `apps/api/src/search/` (and `analyze/`).** Code elsewhere never calls `to_tsquery`,
    `ts_rank` and the like. Every query in that folder is documented in `apps/api/src/search/README.md`, with a link
    to the relevant page of https://www.postgresql.org/docs/current/textsearch.html.

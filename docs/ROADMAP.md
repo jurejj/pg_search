@@ -144,6 +144,9 @@ phase 2.
       _Then:_ prefix matching (`jur` finds Jure) with `to_tsquery` and `:*`, the query text built by
       `prefixQuery()` from the words typed, and the name vector switched to `simple` (migration
       `0002_users_name_simple`, hand-edited to `SET EXPRESSION` because drizzle-kit's drop-and-add lost the index).
+      _Then:_ fuzzy matching for typos (`emerih` finds Emmerich). Full-text search can't do it, so the user approved
+      the `pg_trgm` extension (migration `0003`, custom) with a trigram GIN index on `name` (`0004`). Plain words
+      match by `strict_word_similarity` ≥ 0.3 (`<<%`, threshold set per transaction), after full-text hits.
       _Note:_ `debug.sql` is `[{ text, params }]`. The tsquery is written once, in FROM (as a cross join named
       `query`), as in the docs. `EXPLAIN` shows a Bitmap Index Scan with bound parameters.
 

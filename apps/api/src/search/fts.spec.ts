@@ -1,4 +1,4 @@
-import { prefixQuery } from './fts';
+import { fuzzyText, prefixQuery } from './fts';
 
 describe('prefixQuery', () => {
   it.each([
@@ -29,5 +29,23 @@ describe('prefixQuery', () => {
     expect(prefixQuery('')).toBe('');
     expect(prefixQuery(' -- !! ** ')).toBe('');
     expect(prefixQuery('or')).toBe('');
+  });
+});
+
+describe('fuzzyText', () => {
+  it.each([
+    ['emerih', 'emerih'],
+    ['  jess   emerih ', 'jess emerih'],
+    ["o'brien", 'o brien'],
+    ['Dvořák', 'Dvořák'],
+  ])('%j → %j', (input, expected) => {
+    expect(fuzzyText(input)).toBe(expected);
+  });
+
+  it('is off (null) for queries with operators, or shorter than 3 characters', () => {
+    expect(fuzzyText('kris -smith')).toBeNull();
+    expect(fuzzyText('ada or grace')).toBeNull();
+    expect(fuzzyText('ad')).toBeNull();
+    expect(fuzzyText('!!')).toBeNull();
   });
 });

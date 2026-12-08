@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { idSchema, paginationQuerySchema } from './common.js';
 
 /**
- * GET /api/search. First slice: users, by name only, with websearch syntax and ts_rank.
- * Later slices add notes, syntax and rank options (see docs/ROADMAP.md, M6).
+ * GET /api/search: users, by name only. Every word matches as a prefix (full text), and plain words
+ * also match fuzzily, by trigram similarity (pg_trgm), to catch typos.
  */
 export const searchQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(500, 'Query is too long (max 500)').default(''),
@@ -15,8 +15,12 @@ export const userHitSchema = z.object({
   id: idSchema,
   name: z.string(),
   email: z.string(),
-  /** ts_rank(search_vector, query): higher is a better match. Only comparable within one search. */
+  /** How the name matched: full text (exact word or prefix), or only fuzzily (trigrams). */
+  match: z.enum(['fulltext', 'fuzzy']),
+  /** ts_rank(search_vector, query): higher is better. ~0 for fuzzy-only matches. */
   rank: z.number(),
+  /** strict_word_similarity(text, name), 0–1. null when the search had no fuzzy part. */
+  similarity: z.number().nullable(),
 });
 
 export type UserHit = z.infer<typeof userHitSchema>;
@@ -30,8 +34,10 @@ export const sqlStatementSchema = z.object({
 export const searchResponseSchema = z.object({
   query: z.object({
     q: z.string(),
-    /** What Postgres parsed q into, e.g. 'alic' & 'smith'. Empty when nothing searchable was left. */
+    /** What Postgres parsed q into, e.g. 'jur':* & 'smi':*. Empty when nothing searchable was left. */
     tsquery: z.string(),
+    /** The fuzzy part: the text compared with names, and the minimum similarity. null when off. */
+    fuzzy: z.object({ text: z.string(), threshold: z.number() }).nullable(),
   }),
   users: z.array(userHitSchema),
   total: z.object({ users: z.number().int().min(0) }),
